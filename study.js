@@ -103,7 +103,7 @@ const Study = (() => {
   }
 
   function finishTimer(draft, active, now, natural){
-    const recorded = record(draft, active, now);
+    const recorded = elapsed(active, now) < 5000 ? 0 : record(draft, active, now);
     draft.active = null;
     draft.nextBreak = null;
     if(natural && active.phase === 'focus'){
@@ -118,6 +118,9 @@ const Study = (() => {
   function transition(draft, action, {expectedId, taskId, now, id}){
     const active = draft.active;
     if((active?.id || null) !== expectedId) return;
+    if(active?.runningSince===null && active.pauseDeadline && now>=active.pauseDeadline){
+      return {...finishTimer(draft,active,now,false),timeout:true};
+    }
     if(active?.runningSince != null && active.durationMs && elapsed(active, now) >= active.durationMs){
       return finishTimer(draft, active, now, true);
     }
@@ -125,6 +128,7 @@ const Study = (() => {
     if(action === 'start'){
       if(active){
         if(active.runningSince !== null) return;
+        delete active.pauseDeadline;
         active.runningSince = now;
         active.updatedAt = now;
       } else {
@@ -138,8 +142,10 @@ const Study = (() => {
     if(action === 'pause' && active?.runningSince != null){
       active.updatedAt = now;
       pause(active, now);
+      if(draft.pauseMinutes)active.pauseDeadline=now+draft.pauseMinutes*60000;
       return {action: 'pause'};
     }
+    if(action === 'complete' && active) return finishTimer(draft,active,now,true);
     if(action === 'stop' && active) return finishTimer(draft, active, now, false);
     if(action === 'reset' && (active || draft.nextBreak?.taskId === taskId)){
       draft.active = null;
@@ -172,6 +178,10 @@ const Study = (() => {
       requireValue(task.settings.soundMode === undefined || ALERTS.has(task.settings.soundMode));
       taskIds.add(task.id);
       return {id: task.id, name: task.name, color: color(task.color), timerMode: task.timerMode,
+        ...(isId(task.groupId)?{groupId:task.groupId}:{}),kind:['goal','habit'].includes(task.kind)?task.kind:'normal',
+        target:bounded(task.target,1,1440)?task.target:60, untimed:task.untimed===true,
+        ...(task.groupCover ? {groupCover:color(task.groupCover)} : {}),
+        ...(task.cover ? {cover:color(task.cover)} : {}),
         settings: taskSettings(task), createdAt: typeof task.createdAt === 'string' ? task.createdAt.slice(0, 32) : ''};
     });
     const deletedTasks = Object.fromEntries(Object.entries(value.deletedTasks || {}).map(([id, task]) => {
@@ -209,7 +219,49 @@ const Study = (() => {
       return {id: goal.id, name: goal.name, createdAt: goal.createdAt, recurring: !!goal.recurring, done,
         ...(goal.archivedAt ? {archivedAt: goal.archivedAt} : {})};
     });
-    return {tasks, sessions, deletedTasks, goals};
+    function items(key,parse){
+      const ids=new Set();
+      requireValue(value[key]===undefined||Array.isArray(value[key]));
+      return (value[key]||[]).map(item=>{
+        requireValue(isObject(item)&&isId(item.id)&&!ids.has(item.id));
+        ids.add(item.id);
+        return {id:item.id,...parse(item)};
+      });
+    }
+    const groups=items('groups',g=>{
+      requireValue(isName(g.name)&&Array.isArray(g.ids)&&g.ids.every(isId));
+      return {name:g.name,color:color(g.color),chain:g.chain===true,ids:[...new Set(g.ids)].filter(id=>taskIds.has(id))};
+    });
+    const events=items('events',e=>{
+      requireValue(isName(e.name)&&validDate(e.date));
+      return {name:e.name,date:e.date,...(typeof e.note==='string'?{note:e.note.slice(0,80)}:{})};
+    });
+    const interruptions=items('interruptions',e=>{
+      requireValue(['手机消息','临时有事','注意力分散','其他','离开应用'].includes(e.reason)&&validDate(e.date));
+      return {reason:e.reason,date:e.date};
+    });
+    const schedules=items('schedules',s=>{
+      const time=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+      requireValue(time(s.start)&&time(s.end)&&s.start!==s.end);
+      return {start:s.start,end:s.end,enabled:false};
+    });
+    const checks={};
+    requireValue(value.checks===undefined||isObject(value.checks));
+    for(const [id,entries] of Object.entries(value.checks||{})){
+      requireValue(isId(id)&&isObject(entries));
+      checks[id]={};
+      for(const [day,result] of Object.entries(entries)){
+        requireValue(validDate(day)&&(result===true||(typeof result==='number'&&result>0&&result<1440)));
+        checks[id][day]=result;
+      }
+    }
+    const notes={};
+    requireValue(value.notes===undefined||isObject(value.notes));
+    for(const [id,note] of Object.entries(value.notes||{})){
+      requireValue(isId(id)&&typeof note==='string'&&note.length<=800);
+      notes[id]=note;
+    }
+    return {tasks,sessions,deletedTasks,goals,groups,events,checks,interruptions,schedules,notes};
   }
 
   function merge(data, incoming) {
@@ -235,6 +287,16 @@ const Study = (() => {
     }
     for (const goal of incoming.goals) {
       if (!goals.has(goal.id)) data.goals.push(goal);
+    }
+    for(const key of ['events','groups','schedules','interruptions']){
+      const current=data[key]??=[];
+      const seen=new Set(current.map(v=>v.id));
+      for(const item of incoming[key]||[])if(!seen.has(item.id))current.push(item);
+    }
+    data.notes={...incoming.notes,...data.notes};
+    data.checks??={};
+    for(const [id,entries] of Object.entries(incoming.checks||{})){
+      data.checks[id]={...entries,...(Object.hasOwn(data.checks,id)?data.checks[id]:{})};
     }
     return added;
   }

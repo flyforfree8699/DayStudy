@@ -42,6 +42,8 @@ public class TimerForegroundService extends Service {
     private static final int ALARM_BREAK = 9002;
     private static final int ALARM_COUNTDOWN = 9003;
 
+    private FocusOverlay overlay;
+    private final Handler pauseHandler = new Handler(Looper.getMainLooper());
     private Handler tickHandler;
     private Runnable tickRunnable;
     private Config lastCfg;
@@ -151,6 +153,18 @@ public class TimerForegroundService extends Service {
             if (ACTION_START.equals(action)) {
                 Config cfg = parse(intent.getStringExtra(EXTRA_CONFIG));
                 lastCfg = cfg;
+                pauseHandler.removeCallbacksAndMessages(null);
+                if (overlay == null) overlay = new FocusOverlay(this);
+                if (!cfg.overlay) overlay.hide();
+                if (cfg.isPaused && cfg.overlay) overlay.show(cfg.pausedText);
+                if (cfg.isPaused && cfg.pauseDeadline > 0) {
+                    pauseHandler.postDelayed(() -> {
+                        if (lastCfg != cfg) return;
+                        TimerNotifierPlugin.notifyTimerAction("timeout", cfg.sessionId, cfg.revision);
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                        stopSelf();
+                    }, Math.max(0L, cfg.pauseDeadline - System.currentTimeMillis()));
+                }
                 if (cfg.isRunning && !cfg.isPaused) {
                     cfgStartElapsed = SystemClock.elapsedRealtime();
                     cfgTotalMs = cfg.remainingMs;
@@ -212,6 +226,8 @@ public class TimerForegroundService extends Service {
                         c.remainingMs = remaining;
                         c.contentText = ("en".equals(c.lang) ? "Remaining " : "剩余 ") + fmtClock(remaining);
                     }
+                    if (c.overlay && overlay != null) overlay.show(fmtClock(
+                            "countup".equals(c.mode) ? c.elapsedMs : c.remainingMs));
                     NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                     nm.notify(NOTIFICATION_ID, buildNotification(c));
                 } catch (Throwable t) {
@@ -228,6 +244,8 @@ public class TimerForegroundService extends Service {
     @Override
     public void onDestroy() {
         stopTicker();
+        pauseHandler.removeCallbacksAndMessages(null);
+        if (overlay != null) overlay.hide();
         super.onDestroy();
     }
 
@@ -306,6 +324,8 @@ public class TimerForegroundService extends Service {
         String pauseLabel = "暂停";
         String resumeLabel = "继续";
         String stopLabel = "停止";
+        boolean overlay;
+        long pauseDeadline;
         boolean isRunning = true;
         boolean isPaused = false;
         long remainingMs = 0L;
@@ -333,6 +353,8 @@ public class TimerForegroundService extends Service {
         c.pauseLabel = o.optString("pauseLabel", "暂停");
         c.resumeLabel = o.optString("resumeLabel", "继续");
         c.stopLabel = o.optString("stopLabel", "停止");
+        c.overlay = o.optBoolean("overlay", false);
+        c.pauseDeadline = o.optLong("pauseDeadline", 0L);
         c.isRunning = o.optBoolean("running", true);
         c.isPaused = o.optBoolean("paused", false);
         c.remainingMs = o.optLong("remainingMs", 0L);

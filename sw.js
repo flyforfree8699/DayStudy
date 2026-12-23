@@ -1,25 +1,61 @@
-const CACHE = 'daystudy-shell-v2';
-const SHELL = ['./index.html', './styles.css', './study.js', './ambience.js', './manifest.json',
-  './icons/icon-192.svg', './icons/icon-192.png', './icons/icon-512.png'];
-const assetUrls = new Set(SHELL.map(path => new URL(path, self.registration.scope).href));
+const CACHE = 'daystudy-shell-v4';
+const SHELL = [
+  './classic.html',
+  './ui/mobile.css',
+  './ui/common.js',
+  './ui/model.js',
+  './ui/tasks.js',
+  './ui/charts.js',
+  './ui/focus.js',
+  './ui/device.js',
+  './ui/profile.js',
+  './ui/main.js',
+  './index.html',
+  './styles.css',
+  './study.js',
+  './ambience.js',
+  './ui/audio/clock.ogg',
+  './ui/audio/rain.ogg',
+  './ui/room.js',
+  './ui/calendar.js',
+  './manifest.json',
+  './icons/icon-192.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+];
+const assetUrls = new Set(SHELL.map((path) => new URL(path, self.registration.scope).href));
 
-self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
 });
-self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => key.startsWith('daystudy-shell-') && key !== CACHE).map(key => caches.delete(key))
-  )));
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith('daystudy-shell-') && key !== CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      ),
+  );
 });
-self.addEventListener('fetch', event => {
-  if(event.request.method !== 'GET') return;
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if(url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return;
   const home = new URL(self.registration.scope);
-  const isHome = event.request.mode === 'navigate' &&
+  const isHome =
+    event.request.mode === 'navigate' &&
     (url.pathname === home.pathname || url.pathname === home.pathname + 'index.html');
-  if(!isHome && !assetUrls.has(url.href)) return;
+  if (!isHome && !assetUrls.has(url.href)) return;
   // Serve the HTML and its assets from the same installed shell version.
-  event.respondWith(caches.open(CACHE).then(async cache =>
-    await cache.match(isHome ? './index.html' : event.request) || fetch(event.request)));
+  event.respondWith(
+    caches
+      .open(CACHE)
+      .then(
+        async (cache) => (await cache.match(isHome ? './index.html' : event.request)) || fetch(event.request),
+      ),
+  );
 });

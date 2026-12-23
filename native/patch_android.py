@@ -11,7 +11,10 @@ main_kt = os.path.join(root, "app", "src", "main", "java", "com", "study", "pomo
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 ET.register_namespace("android", ANDROID[1:-1])
 PERMISSIONS = (
+    "ACCESS_NETWORK_STATE",
     "POST_NOTIFICATIONS",
+    "PACKAGE_USAGE_STATS",
+    "SYSTEM_ALERT_WINDOW",
     "FOREGROUND_SERVICE",
     "FOREGROUND_SERVICE_SPECIAL_USE",
     "SCHEDULE_EXACT_ALARM",
@@ -32,6 +35,7 @@ app = root_element.find("application")
 if app is None:
     sys.exit("AndroidManifest.xml: application element missing")
 
+app.set(ANDROID + "allowBackup", "false")
 for short_name in PERMISSIONS:
     name = "android.permission." + short_name
     if not any(node.get(ANDROID + "name") == name for node in root_element.findall("uses-permission")):
