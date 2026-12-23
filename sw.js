@@ -1,5 +1,5 @@
-const CACHE = 'daystudy-shell-v1';
-const SHELL = ['./index.html', './styles.css', './study.js', './manifest.json',
+const CACHE = 'daystudy-shell-v2';
+const SHELL = ['./index.html', './styles.css', './study.js', './ambience.js', './manifest.json',
   './icons/icon-192.svg', './icons/icon-192.png', './icons/icon-512.png'];
 const assetUrls = new Set(SHELL.map(path => new URL(path, self.registration.scope).href));
 
