@@ -1,0 +1,15 @@
+{
+  "name": "daystudy",
+  "private": true,
+  "scripts": {
+    "test": "node --test",
+    "prepare:web": "mkdir -p www && cp index.html styles.css study.js sw.js manifest.json www/ && cp -R icons www/"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.4.0",
+    "@capacitor/core": "8.4.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.4.0"
+  }
+}

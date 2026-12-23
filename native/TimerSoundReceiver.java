@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -52,7 +53,7 @@ public class TimerSoundReceiver extends BroadcastReceiver {
 
             NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             String channelId = DONE_CHANNEL_ID + "_" + soundMode;
-            if (nm.getNotificationChannel(channelId) == null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm.getNotificationChannel(channelId) == null) {
                 int importance;
                 if ("silent".equals(soundMode)) importance = NotificationManager.IMPORTANCE_LOW;
                 else if ("vibrate".equals(soundMode)) importance = NotificationManager.IMPORTANCE_DEFAULT;
@@ -83,6 +84,10 @@ public class TimerSoundReceiver extends BroadcastReceiver {
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .setPriority(NotificationCompat.PRIORITY_HIGH);
 
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                if ("vibrate".equals(soundMode)) b.setVibrate(new long[]{0, 300, 200, 300});
+                else if ("ring".equals(soundMode)) b.setDefaults(NotificationCompat.DEFAULT_SOUND | NotificationCompat.DEFAULT_VIBRATE);
+            }
             try {
                 NotificationManagerCompat.from(context).notify(DONE_NOTIFICATION_ID, b.build());
             } catch (SecurityException e) {
