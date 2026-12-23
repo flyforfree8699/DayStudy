@@ -239,6 +239,34 @@ const Study = (() => {
     return added;
   }
 
-  return {KEY, localDate, color, bounded, taskSettings, firstPhase, phaseDuration, begin, elapsed, pause, isBreak, record, transition, backup, merge};
+  function taskSlices(sessions, describe) {
+    const tasks = new Map();
+    let total = 0;
+    for (const session of sessions) {
+      if (!Number.isFinite(session.duration) || session.duration <= 0) continue;
+      const entry = tasks.get(session.taskId) || {...describe(session), duration: 0};
+      entry.duration += session.duration;
+      total += session.duration;
+      tasks.set(session.taskId, entry);
+    }
+    const sorted = [...tasks.values()].sort((a, b) => b.duration - a.duration);
+    const preferred = new Set(sorted.map(task => color(task.color).toLowerCase()));
+    const used = new Set();
+    const alternatives = ['#2b8968','#df8d50','#b75368','#4f86c6','#a477b6','#b08d29','#3d969b','#65599e'];
+    let elapsed = 0;
+    const slices = sorted.map(task => {
+      const original = color(task.color).toLowerCase();
+      const sliceColor = used.has(original)
+        ? alternatives.find(candidate => !preferred.has(candidate) && !used.has(candidate)) || original
+        : original;
+      used.add(sliceColor);
+      const from = elapsed / total * 100;
+      elapsed += task.duration;
+      return {...task, color:sliceColor, from, to:elapsed / total * 100};
+    });
+    return {total, slices};
+  }
+
+  return {KEY, localDate, color, bounded, taskSettings, firstPhase, phaseDuration, begin, elapsed, pause, isBreak, record, transition, backup, merge, taskSlices};
 })();
 if (typeof module === 'object') module.exports = Study;

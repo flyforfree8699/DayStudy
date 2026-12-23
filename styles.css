@@ -70,7 +70,11 @@ body.no-frost .card, body.no-frost .stat-card {backdrop-filter: none}
   box-shadow: 0 12px 28px #113e2c24;
 }
 .focus-card :focus-visible {outline-color: var(--mint)}
-.focus-top, .focus-footer {display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap}
+.focus-top, .focus-ambience {display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 14px; color: #d5ece2; font-size: .84rem}
+.focus-ambience select {background: #f0faf4; min-height: 42px; font-size: .84rem}
+.ambience-level {display: inline-flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 7px}
+.ambience-level input {width: min(95px,28vw); height: 32px; margin: 0; accent-color: var(--mint)}
+.focus-footer {display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap}
 .mode-pill, .status-pill {padding: 5px 11px; border-radius: 999px; font-size: .82rem}
 .mode-pill {border: 1px solid #76aa985d; color: #e2faf0}
 .status-pill {background: #a4e9cc25; color: #d5ffed}
@@ -137,9 +141,11 @@ body.no-frost .card, body.no-frost .stat-card {backdrop-filter: none}
 .pie-range, .pie-custom-range, .data-actions {display: flex; flex-wrap: wrap; align-items: center; gap: 7px}
 .pr-item {min-height: 44px; border: 1px solid var(--line); border-radius: 10px; font-size: .82rem; padding: 4px 10px}
 .pie-custom-range, .data-actions {margin-top: 12px}
-.task-breakdown {display: grid; gap: 13px; margin-top: 12px}
+.distribution {display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 17px; margin-top: 16px}
+.study-pie {width: min(100%,160px); aspect-ratio: 1; flex: 0 0 auto; border-radius: 50%; background: var(--tint); box-shadow: inset 0 0 0 1px #18342838}
+.task-breakdown {display: grid; flex: 1 1 215px; min-width: 0; gap: 13px}
 .tb-header {display: flex; align-items: start; justify-content: space-between; gap: 8px; margin-bottom: 5px}
-.tb-value {color: var(--muted); font-size: .8rem; flex-shrink: 0}
+.tb-value {color: var(--muted); font-size: .8rem; text-align: end; flex: 0 1 auto; max-width: 55%; overflow-wrap: anywhere}
 .tb-bar-wrap {overflow: hidden; border-radius: 12px; background: var(--tint); height: 7px}
 .tb-bar {height: 100%; border-radius: inherit}
 .week-chart {display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); align-items: end; gap: 3px; min-height: 120px}

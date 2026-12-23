@@ -81,3 +81,19 @@ test('the fourth focus offers a long break and skipping it keeps all records', (
   assert.equal(draft.nextBreak,null);
   assert.equal(Object.values(draft.sessions).flat()[0].duration,60);
 });
+
+test('pie slices combine sessions by task and fill exactly 100% of the circle', () => {
+  const stats = Study.taskSlices([
+    {taskId:'physics', duration:30},
+    {taskId:'math', duration:20},
+    {taskId:'math', duration:40},
+    {taskId:'ignored', duration:0},
+  ], row => ({name:row.taskId,color:'#223344'}));
+  assert.equal(stats.total,90);
+  assert.deepEqual(stats.slices.map(({name,duration}) => [name,duration]),[['math',60],['physics',30]]);
+  assert.equal(stats.slices[0].from,0);
+  assert.equal(stats.slices[0].to,stats.slices[1].from);
+  assert.equal(stats.slices[1].to,100);
+  assert.notEqual(stats.slices[0].color,stats.slices[1].color);
+  assert.deepEqual(Study.taskSlices([],() => ({})),{total:0,slices:[]});
+});

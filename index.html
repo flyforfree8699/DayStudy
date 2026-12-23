@@ -55,6 +55,20 @@
         <button class="focus-primary" id="timerStartBtn" type="button" data-i18n="开始计时">开始计时</button>
         <button class="focus-secondary" id="timerStopBtn" type="button" data-i18n="结束并保存" hidden>结束并保存</button>
       </div>
+      <div class="focus-ambience" id="focusAmbience">
+        <label for="ambienceSound" data-i18n="环境音">环境音</label>
+        <select id="ambienceSound">
+          <option value="off" data-i18n="关闭">关闭</option>
+          <option value="rain" data-i18n="雨声">雨声</option>
+          <option value="clock" data-i18n="钟表滴答">钟表滴答</option>
+          <option value="white" data-i18n="白噪音">白噪音</option>
+        </select>
+        <label class="ambience-level" id="ambienceLevel" hidden>
+          <span data-i18n="音量">音量</span>
+          <input id="ambienceVolume" type="range" min="0" max="100" step="5" value="30">
+        </label>
+        <button id="ambiencePlay" class="focus-link" type="button" data-i18n="播放环境音" hidden>播放环境音</button>
+      </div>
       <div class="focus-footer">
         <div class="timer-details">
           <span id="timerModeInfo"></span>
@@ -144,7 +158,10 @@
         <span class="muted" data-i18n="至">至</span>
         <input type="date" id="customEndDate" aria-label="结束日期" data-i18n-label="结束日期">
       </div>
-      <div class="task-breakdown" id="taskBreakdown"></div>
+      <div class="distribution">
+        <div class="study-pie" id="studyPie" aria-hidden="true"></div>
+        <div class="task-breakdown" id="taskBreakdown"></div>
+      </div>
     </section>
     <section class="card week-card">
       <div class="card-title"><h2 data-i18n="近7天学习时间">近7天学习时间</h2></div>
@@ -290,6 +307,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="study.js"></script>
+<script src="ambience.js"></script>
 <script>
 function showDsError(msg){
   try{
@@ -358,6 +376,13 @@ const EN_DICT = {
   "合并备份？相同编号保留本机数据。":"Merge backup? Matching IDs keep their local data.",
   "新增学习记录 ":"New study sessions: ",
   "学习时间分布":"Study time by task",
+  "环境音":"Ambient sound",
+  "雨声":"Rain",
+  "钟表滴答":"Clock ticking",
+  "白噪音":"White noise",
+  "音量":"Volume",
+  "播放环境音":"Play ambient sound",
+  "环境音暂时无法播放":"Ambient sound is unavailable",
   "开始日期":"Start date",
   "结束日期":"End date",
   "备份可合并到本机已有记录。":"Backups merge with existing records on this device.",
@@ -732,17 +757,24 @@ function updateTimerDisplay(){
   stops[0].setAttribute('stop-color', '#d5ffed');
   stops[1].setAttribute('stop-color', color === '#6366f1' ? '#79e7bf' : color);
   renderClock();
+  updateAmbience();
   clearInterval(timerInterval);
   timerInterval = running ? setInterval(timerTick, 300) : null;
 }
 
-async function runTimer(action){
+async function runTimer(action, useAmbience = false){
   const expectedId = data.active?.id || null;
   const taskId = currentTaskId;
   const id = action === 'start' && !expectedId ? uid() : null;
   const result = await mutate(draft => Study.transition(draft, action, {expectedId,taskId,id,now:Date.now()}));
   if(!result) return;
-  if(result.action === 'start') startTimerNotification();
+  if(result.action === 'start'){
+    if(useAmbience){
+      ambienceOwner = focusRunKey();
+      updateAmbience();
+    }
+    startTimerNotification();
+  }
   if(result.action === 'pause') pauseTimerNotification();
   if(result.action === 'reset') stopTimerNotification();
   if(result.action === 'finish'){
@@ -768,6 +800,62 @@ async function timerTick(){
 function resetTimer(){
   if(data.active && !Study.isBreak(data.active.phase) && !confirm(t('放弃本次计时？'))) return;
   runTimer('reset');
+}
+
+const AMBIENCE_KEY = 'study_ambience';
+const VOLUME_KEY = 'study_ambience_volume';
+const FocusAudio = window.AudioContext || window.webkitAudioContext;
+let ambienceMode = 'off';
+let ambienceVolume = 30;
+let ambienceContext;
+let ambiencePlayer;
+let ambienceOwner;
+try{
+  const savedMode = localStorage.getItem(AMBIENCE_KEY);
+  const savedVolume = localStorage.getItem(VOLUME_KEY);
+  if(AmbienceSounds.MODES.includes(savedMode)) ambienceMode = savedMode;
+  if(savedVolume !== null && Study.bounded(Number(savedVolume),0,100)) ambienceVolume = Number(savedVolume);
+}catch(error){}
+
+function focusRunKey(){
+  const active = data.active;
+  if(active?.runningSince == null || Study.isBreak(active.phase)) return null;
+  if(active.durationMs && Study.elapsed(active, Date.now()) >= active.durationMs) return null;
+  return active.id + ':' + active.runningSince;
+}
+
+function updateAmbience(){
+  const key = focusRunKey();
+  const enabled = ambienceMode !== 'off';
+  document.getElementById('ambienceLevel').hidden = !enabled;
+  const play = document.getElementById('ambiencePlay');
+  play.hidden = !key || !enabled || !FocusAudio;
+  if(!key || key !== ambienceOwner || !enabled || ambienceContext?.state !== 'running'){
+    ambiencePlayer?.stop();
+    return;
+  }
+  const active = data.active;
+  const remainingMs = active.durationMs ? Math.max(0,active.durationMs - Study.elapsed(active,Date.now())) : null;
+  try{
+    ambiencePlayer.play(ambienceMode,remainingMs);
+    play.hidden = ambiencePlayer.isPlaying();
+  }catch(error){
+    ambiencePlayer.stop();
+    console.warn('DayStudy ambience',error);
+  }
+}
+
+function unlockAmbience(){
+  if(!FocusAudio || ambienceMode === 'off') return;
+  try{
+    if(!ambienceContext){
+      ambienceContext = new FocusAudio();
+      ambiencePlayer = AmbienceSounds.create(ambienceContext);
+      ambiencePlayer.setVolume(ambienceVolume);
+      ambienceContext.addEventListener('statechange',updateAmbience);
+    }
+    ambienceContext.resume().then(updateAmbience).catch(() => showToast(t('环境音暂时无法播放')));
+  }catch(error){ showToast(t('环境音暂时无法播放')); }
 }
 
 let alertAudio;
@@ -1123,25 +1211,31 @@ function renderStats(){
   renderWeekChart();
 }
 
+function fmtChartDuration(seconds){
+  const whole = Math.floor(seconds);
+  const remainder = whole % 60;
+  if(whole < 60 || !remainder) return fmtDuration(whole);
+  return fmtDuration(whole - remainder) + (LANG === 'en' ? ' ' : '') + fmtDuration(remainder);
+}
+
 function renderTaskBreakdown(sessions){
   const list = document.getElementById('taskBreakdown');
-  const tasks = new Map();
-  let total = 0;
-  for(const session of sessions){
-    const entry = tasks.get(session.taskId) || {...sessionTask(session), duration:0};
-    entry.duration += session.duration;
-    total += session.duration;
-    tasks.set(session.taskId, entry);
-  }
-  document.getElementById('pieSummary').textContent = total ? t('总计 ') + fmtDuration(total) : '';
+  const pie = document.getElementById('studyPie');
+  const {total,slices} = Study.taskSlices(sessions,sessionTask);
+  document.getElementById('pieSummary').textContent = total ? t('总计 ') + fmtChartDuration(total) : '';
+  if(slices.length === 1) pie.style.background = slices[0].color;
+  else if(total) pie.style.background = 'conic-gradient(' +
+    slices.map(slice => slice.color + ' ' + slice.from + '% ' + slice.to + '%').join(', ') + ')';
+  else pie.style.background = '';
   if(!total){ list.replaceChildren(element('p','empty-state',t('暂无数据'))); return; }
-  const rows = [...tasks.values()].sort((a,b) => b.duration - a.duration).map(task => {
-    const pct = Math.round(task.duration / total * 100);
+  const rows = slices.map(task => {
+    const pct = task.duration / total * 100;
+    const percentage = pct < 1 ? '<1%' : Math.round(pct) + '%';
     const item = element('div','tb-item');
     const heading = element('div','tb-header');
     const label = element('div','tb-left');
     label.append(swatch('tb-dot',task.color), element('span','tb-name',task.name));
-    heading.append(label, element('strong','tb-value',fmtDuration(task.duration) + ' · ' + pct + '%'));
+    heading.append(label, element('strong','tb-value',fmtChartDuration(task.duration) + ' · ' + percentage));
     const bar = element('div','tb-bar-wrap');
     const fill = element('div','tb-bar');
     fill.style.width = pct + '%';
@@ -1228,6 +1322,37 @@ function showToast(msg){
 // ====== INIT ======
 document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('.modal-close').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+  const sound = document.getElementById('ambienceSound');
+  const volume = document.getElementById('ambienceVolume');
+  sound.value = ambienceMode;
+  sound.disabled = !FocusAudio;
+  volume.value = ambienceVolume;
+  volume.disabled = !FocusAudio;
+  sound.addEventListener('change', () => {
+    ambienceMode = sound.value;
+    try{ localStorage.setItem(AMBIENCE_KEY,ambienceMode); }catch(error){}
+    const key = focusRunKey();
+    if(key && ambienceMode !== 'off'){
+      ambienceOwner = key;
+      unlockAmbience();
+    }
+    updateAmbience();
+  });
+  volume.addEventListener('input', () => {
+    ambienceVolume = volume.valueAsNumber;
+    ambiencePlayer?.setVolume(ambienceVolume);
+  });
+  volume.addEventListener('change', () => {
+    try{ localStorage.setItem(VOLUME_KEY,String(ambienceVolume)); }catch(error){}
+  });
+  document.getElementById('ambiencePlay').addEventListener('click', () => {
+    ambienceOwner = focusRunKey();
+    unlockAmbience();
+  });
+  window.addEventListener('pagehide', () => {
+    ambienceOwner = null;
+    ambiencePlayer?.stop();
+  });
   syncView();
   if(loadFailed) showToast(t('无法读取本机数据'));
   timerTick();
@@ -1235,9 +1360,9 @@ document.addEventListener('DOMContentLoaded',()=>{
     startTimerNotification();
   }
   document.addEventListener('visibilitychange', () => {
-    if(!document.hidden){ setHeaderDate(); renderGoals(); timerTick(); }
+    if(!document.hidden){ setHeaderDate(); renderGoals(); timerTick(); updateAmbience(); }
   });
-  window.addEventListener('pageshow', timerTick);
+  window.addEventListener('pageshow', () => { timerTick(); updateAmbience(); });
   document.getElementById('goalPrev').addEventListener('click', () => goalShift(-1));
   document.getElementById('goalNext').addEventListener('click', () => goalShift(1));
   document.getElementById('goalAddBtn').addEventListener('click', addGoal);
@@ -1245,7 +1370,13 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.querySelectorAll('.tab-item').forEach((button,index) => button.addEventListener('click', () => switchTab(index)));
   document.getElementById('timerStartBtn').addEventListener('click', () => {
     if(data.active?.runningSince != null) runTimer('pause');
-    else { prepareWebAlert(); runTimer('start'); }
+    else {
+      prepareWebAlert();
+      const phase = data.active?.phase || readyPhase(getTask(currentTaskId));
+      const useAmbience = ambienceMode !== 'off' && !Study.isBreak(phase);
+      if(useAmbience) unlockAmbience();
+      runTimer('start',useAmbience);
+    }
   });
   document.getElementById('timerStopBtn').addEventListener('click', () => runTimer('stop'));
   document.getElementById('timerResetBtn').addEventListener('click', resetTimer);
