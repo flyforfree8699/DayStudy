@@ -1,23 +1,21 @@
 import os
 import re
 import sys
+from xml.etree import ElementTree as ET
 
 root = sys.argv[1]
 manifest = os.path.join(root, "app", "src", "main", "AndroidManifest.xml")
 main_java = os.path.join(root, "app", "src", "main", "java", "com", "study", "pomodoro", "MainActivity.java")
 main_kt = os.path.join(root, "app", "src", "main", "java", "com", "study", "pomodoro", "MainActivity.kt")
 
-PERMS = (
-    '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n'
-    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n'
-    '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>\n'
-    '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>\n'
-    '    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>\n'
-)
-COMPONENTS = (
-    '        <service android:name=".TimerForegroundService" android:exported="false" '
-    'android:foregroundServiceType="specialUse"/>\n'
-    '        <receiver android:name=".TimerSoundReceiver" android:exported="false"/>\n'
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+ET.register_namespace("android", ANDROID[1:-1])
+PERMISSIONS = (
+    "POST_NOTIFICATIONS",
+    "FOREGROUND_SERVICE",
+    "FOREGROUND_SERVICE_SPECIAL_USE",
+    "SCHEDULE_EXACT_ALARM",
+    "USE_EXACT_ALARM",
 )
 
 
@@ -27,21 +25,35 @@ def dump(path, s):
     print("---- end ----")
 
 
-# 1) AndroidManifest.xml：权限 + 服务 + 接收器
-with open(manifest, encoding="utf-8") as f:
-    m = f.read()
-if "POST_NOTIFICATIONS" in m:
-    print("OK manifest (already patched)")
-else:
-    m2 = re.sub(r"(\s*<application)", PERMS + r"\1", m, count=1)
-    m2 = re.sub(r"(\s*</application>)", COMPONENTS + r"\1", m2, count=1)
-    if m2 == m:
-        print("FAIL manifest: anchors not found")
-        dump(manifest, m)
-        sys.exit(1)
-    with open(manifest, "w", encoding="utf-8") as f:
-        f.write(m2)
-    print("OK manifest")
+# 1) AndroidManifest.xml
+tree = ET.parse(manifest)
+root_element = tree.getroot()
+app = root_element.find("application")
+if app is None:
+    sys.exit("AndroidManifest.xml: application element missing")
+
+for short_name in PERMISSIONS:
+    name = "android.permission." + short_name
+    if not any(node.get(ANDROID + "name") == name for node in root_element.findall("uses-permission")):
+        ET.SubElement(root_element, "uses-permission", {ANDROID + "name": name})
+
+for tag, name in (("service", ".TimerForegroundService"), ("receiver", ".TimerSoundReceiver")):
+    node = next((node for node in app.findall(tag) if node.get(ANDROID + "name") == name), None)
+    if node is None:
+        node = ET.SubElement(app, tag, {ANDROID + "name": name})
+    node.set(ANDROID + "exported", "false")
+    if tag == "service":
+        node.set(ANDROID + "foregroundServiceType", "specialUse")
+        key = "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        if not any(item.get(ANDROID + "name") == key for item in node.findall("property")):
+            ET.SubElement(node, "property", {
+                ANDROID + "name": key,
+                ANDROID + "value": "Displays an active study timer and its controls",
+            })
+
+ET.indent(tree, space="    ")
+tree.write(manifest, encoding="utf-8", xml_declaration=True)
+print("OK manifest")
 
 
 # 2) MainActivity：注册插件。

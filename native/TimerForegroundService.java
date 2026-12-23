@@ -33,7 +33,6 @@ public class TimerForegroundService extends Service {
     public static final int NOTIFICATION_ID = 1001;
 
     private static final String ACTION_START = "com.study.pomodoro.START";
-    private static final String ACTION_STOP = "com.study.pomodoro.STOP";
     private static final String ACTION_STOP_BTN = "com.study.pomodoro.STOP_BTN";
     private static final String ACTION_PAUSE_BTN = "com.study.pomodoro.PAUSE_BTN";
     private static final String ACTION_RESUME_BTN = "com.study.pomodoro.RESUME_BTN";
@@ -48,8 +47,10 @@ public class TimerForegroundService extends Service {
     private Config lastCfg;
     private long cfgStartElapsed;
     private long cfgTotalMs;
+    private long cfgElapsedMs;
 
     public static void ensureChannel(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "专注计时", NotificationManager.IMPORTANCE_LOW);
@@ -59,25 +60,15 @@ public class TimerForegroundService extends Service {
     }
 
     public static void start(Context context, JSONObject config) {
-        try {
-            ensureChannel(context);
-            Intent i = new Intent(context, TimerForegroundService.class);
-            i.setAction(ACTION_START);
-            i.putExtra(EXTRA_CONFIG, config == null ? "{}" : config.toString());
-            ContextCompat.startForegroundService(context, i);
-        } catch (Throwable t) {
-            // 后台启动限制等异常：忽略，前台服务通常已在运行
-        }
+        ensureChannel(context);
+        Intent intent = new Intent(context, TimerForegroundService.class);
+        intent.setAction(ACTION_START);
+        intent.putExtra(EXTRA_CONFIG, config == null ? "{}" : config.toString());
+        ContextCompat.startForegroundService(context, intent);
     }
 
     public static void stop(Context context) {
-        try {
-            Intent i = new Intent(context, TimerForegroundService.class);
-            i.setAction(ACTION_STOP);
-            context.startService(i);
-        } catch (Throwable t) {
-            // 服务未在运行时忽略
-        }
+        context.stopService(new Intent(context, TimerForegroundService.class));
     }
 
     public static void scheduleDone(Context context, long at, String phase, String soundMode, String lang, String title, String body) {
@@ -150,8 +141,7 @@ public class TimerForegroundService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         try {
             if (intent == null) {
-                // START_STICKY 重启但没有意图：结束空跑，避免僵尸常驻
-                cancelDone(this);
+                // 没有计时配置时退出，保留已经预约的完成提醒。
                 stopTicker();
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
@@ -164,6 +154,7 @@ public class TimerForegroundService extends Service {
                 if (cfg.isRunning && !cfg.isPaused) {
                     cfgStartElapsed = SystemClock.elapsedRealtime();
                     cfgTotalMs = cfg.remainingMs;
+                    cfgElapsedMs = cfg.elapsedMs;
                     startTicker();
                 } else {
                     stopTicker();
@@ -181,27 +172,21 @@ public class TimerForegroundService extends Service {
                     scheduleDoneElapsed(this, cfg.remainingMs,
                             cfg.phase, cfg.soundMode, cfg.lang, null, null);
                 }
-            } else if (ACTION_STOP.equals(action)) {
-                // JS 主动停止（stopTimerNotification）：闹钟由 JS 决定是否取消
-                stopTicker();
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
-            } else if (ACTION_STOP_BTN.equals(action)) {
-                // 通知栏停止按钮：先通知页面同步状态，再取消闹钟并停服务
-                TimerNotifierPlugin.notifyTimerAction("stop");
-                cancelDone(this);
-                stopTicker();
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
-            } else if (ACTION_PAUSE_BTN.equals(action)) {
-                TimerNotifierPlugin.notifyTimerAction("pause");
-            } else if (ACTION_RESUME_BTN.equals(action)) {
-                TimerNotifierPlugin.notifyTimerAction("resume");
+            } else if (lastCfg != null
+                    && lastCfg.sessionId.equals(intent.getStringExtra("sessionId"))
+                    && lastCfg.revision == intent.getLongExtra("revision", -1L)) {
+                if (ACTION_STOP_BTN.equals(action)) {
+                    TimerNotifierPlugin.notifyTimerAction("stop", lastCfg.sessionId, lastCfg.revision);
+                } else if (ACTION_PAUSE_BTN.equals(action)) {
+                    TimerNotifierPlugin.notifyTimerAction("pause", lastCfg.sessionId, lastCfg.revision);
+                } else if (ACTION_RESUME_BTN.equals(action)) {
+                    TimerNotifierPlugin.notifyTimerAction("resume", lastCfg.sessionId, lastCfg.revision);
+                }
             }
         } catch (Throwable t) {
             // 任何异常都不允许拖垮进程
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void startTicker() {
@@ -215,10 +200,15 @@ public class TimerForegroundService extends Service {
                     if (c == null || !c.isRunning || c.isPaused) return;
                     long elapsed = SystemClock.elapsedRealtime() - cfgStartElapsed;
                     if ("countup".equals(c.mode)) {
-                        c.elapsedMs = elapsed;
-                        c.contentText = ("en".equals(c.lang) ? "Elapsed " : "已计时 ") + fmtClock(elapsed);
+                        c.elapsedMs = cfgElapsedMs + elapsed;
+                        c.contentText = ("en".equals(c.lang) ? "Elapsed " : "已计时 ") + fmtClock(c.elapsedMs);
                     } else {
                         long remaining = Math.max(0, cfgTotalMs - elapsed);
+                        if (remaining == 0L) {
+                            stopForeground(STOP_FOREGROUND_REMOVE);
+                            stopSelf();
+                            return;
+                        }
                         c.remainingMs = remaining;
                         c.contentText = ("en".equals(c.lang) ? "Remaining " : "剩余 ") + fmtClock(remaining);
                     }
@@ -233,6 +223,12 @@ public class TimerForegroundService extends Service {
             }
         };
         tickHandler.postDelayed(tickRunnable, 0L);
+    }
+
+    @Override
+    public void onDestroy() {
+        stopTicker();
+        super.onDestroy();
     }
 
     private void stopTicker() {
@@ -263,7 +259,7 @@ public class TimerForegroundService extends Service {
                 .setOnlyAlertOnce(true)
                 .setContentIntent(contentIntent)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
 
         if (cfg.isRunning && !cfg.isPaused) {
@@ -276,24 +272,31 @@ public class TimerForegroundService extends Service {
 
         if (cfg.isRunning && !cfg.isPaused) {
             PendingIntent pausePi = PendingIntent.getService(this, 1,
-                    new Intent(this, TimerForegroundService.class).setAction(ACTION_PAUSE_BTN),
+                    actionIntent(ACTION_PAUSE_BTN, cfg),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             b.addAction(0, cfg.pauseLabel, pausePi);
         } else if (cfg.isPaused) {
             PendingIntent resumePi = PendingIntent.getService(this, 2,
-                    new Intent(this, TimerForegroundService.class).setAction(ACTION_RESUME_BTN),
+                    actionIntent(ACTION_RESUME_BTN, cfg),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             b.addAction(0, cfg.resumeLabel, resumePi);
         }
         PendingIntent stopPi = PendingIntent.getService(this, 3,
-                new Intent(this, TimerForegroundService.class).setAction(ACTION_STOP_BTN),
+                actionIntent(ACTION_STOP_BTN, cfg),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         b.addAction(0, cfg.stopLabel, stopPi);
 
         return b.build();
     }
 
+    private Intent actionIntent(String action, Config config) {
+        return new Intent(this, TimerForegroundService.class).setAction(action)
+                .putExtra("sessionId", config.sessionId).putExtra("revision", config.revision);
+    }
+
     private static class Config {
+        String sessionId = "";
+        long revision = 0L;
         String title = "学习打卡";
         String mode = "pomodoro";
         String phase = "focus";
@@ -319,6 +322,8 @@ public class TimerForegroundService extends Service {
             o = new JSONObject();
         }
         Config c = new Config();
+        c.sessionId = o.optString("sessionId", "");
+        c.revision = o.optLong("revision", 0L);
         c.title = o.optString("title", "学习打卡");
         c.mode = o.optString("mode", "pomodoro");
         c.phase = o.optString("phase", "focus");

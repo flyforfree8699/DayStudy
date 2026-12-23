@@ -1,0 +1,244 @@
+/* Data and timer rules shared by the web page and its regression tests. */
+const Study = (() => {
+  const KEY = 'study_pomodoro_data';
+  const MODES = new Set(['pomodoro', 'countdown', 'countup']);
+  const ALERTS = new Set(['silent', 'vibrate', 'ring']);
+  const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const isId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value)
+    && !['__proto__', 'constructor', 'prototype'].includes(value);
+  const isName = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 200;
+  const color = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : '#6366f1';
+  const bounded = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+  const pad = n => String(n).padStart(2, '0');
+
+  function localDate(date = new Date()) {
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+
+  function validDate(value) {
+    return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+      localDate(new Date(value + 'T12:00:00')) === value;
+  }
+
+  function taskSettings(task) {
+    const options = task.settings || {};
+    const minutes = (value, max, fallback) => bounded(value, 1, max) ? value : fallback;
+    return {
+      focusDuration: minutes(options.focusDuration, 180, 45),
+      shortBreak: minutes(options.shortBreak, 60, 10),
+      longBreak: minutes(options.longBreak, 120, 15),
+      sessionsBeforeLongBreak: minutes(options.sessionsBeforeLongBreak, 12, 4),
+      duration: minutes(options.duration, 480, 30),
+      soundMode: ALERTS.has(options.soundMode) ? options.soundMode : options.soundOn === false ? 'silent' : 'ring'
+    };
+  }
+
+  function firstPhase(task) {
+    return task?.timerMode === 'countup' ? 'countup'
+      : task?.timerMode === 'countdown' ? 'countdown' : 'focus';
+  }
+
+  function phaseDuration(task, phase) {
+    const settings = taskSettings(task);
+    const setting = { focus: 'focusDuration', shortBreak: 'shortBreak', longBreak: 'longBreak', countdown: 'duration' };
+    return (settings[setting[phase]] || 0) * 60000;
+  }
+
+  function begin(id, task, phase, now) {
+    return {id, task: {...task, settings: taskSettings(task)}, phase, durationMs: phaseDuration(task, phase),
+      startedAt: now, runningSince: now, elapsedMs: 0, intervals: []};
+  }
+
+  function elapsed(active, now) {
+    const total = active.elapsedMs + (active.runningSince === null ? 0 : Math.max(0, now - active.runningSince));
+    return active.durationMs ? Math.min(active.durationMs, total) : total;
+  }
+
+  function pause(active, now) {
+    if (active.runningSince === null) return;
+    const total = elapsed(active, now);
+    const end = active.runningSince + (total - active.elapsedMs);
+    if (end > active.runningSince && !isBreak(active.phase)) active.intervals.push([active.runningSince, end]);
+    active.elapsedMs = total;
+    active.runningSince = null;
+  }
+
+  function isBreak(phase) {
+    return phase === 'shortBreak' || phase === 'longBreak';
+  }
+
+  function record(data, active, now) {
+    pause(active, now);
+    const days = new Map();
+    for (const [start, end] of active.intervals) {
+      for (let cursor = start; cursor < end;) {
+        const date = new Date(cursor);
+        const key = localDate(date);
+        const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+        const next = Math.min(end, midnight > cursor ? midnight : end);
+        const day = days.get(key) || {ms: 0, first: cursor, last: next};
+        day.ms += next - cursor;
+        day.last = next;
+        days.set(key, day);
+        cursor = next;
+      }
+    }
+    let total = 0;
+    let accumulatedMs = 0;
+    for (const [date, day] of days) {
+      accumulatedMs += day.ms;
+      const rounded = Math.floor(accumulatedMs / 1000);
+      const duration = rounded - total;
+      total = rounded;
+      if (duration === 0) continue;
+      const start = new Date(day.first);
+      const id = active.id + '-' + date;
+      const sessions = data.sessions[date] ||= [];
+      if (sessions.some(session => session.id === id)) continue;
+      sessions.push({id, taskId: active.task.id, name: active.task.name, color: color(active.task.color),
+        phase: active.phase, duration, startTime: pad(start.getHours()) + ':' + pad(start.getMinutes()),
+        startedAt: day.first, endedAt: day.last});
+    }
+    return total;
+  }
+
+  function finishTimer(draft, active, now, natural){
+    const recorded = record(draft, active, now);
+    draft.active = null;
+    draft.nextBreak = null;
+    if(natural && active.phase === 'focus'){
+      const count = (draft.pomodoros[active.task.id] || 0) + 1;
+      draft.pomodoros[active.task.id] = count;
+      draft.nextBreak = {taskId: active.task.id,
+        phase: count % active.task.settings.sessionsBeforeLongBreak === 0 ? 'longBreak' : 'shortBreak'};
+    }
+    return {action: 'finish', active, natural, recorded};
+  }
+
+  function transition(draft, action, {expectedId, taskId, now, id}){
+    const active = draft.active;
+    if((active?.id || null) !== expectedId) return;
+    if(active?.runningSince != null && active.durationMs && elapsed(active, now) >= active.durationMs){
+      return finishTimer(draft, active, now, true);
+    }
+    if(action === 'tick') return;
+    if(action === 'start'){
+      if(active){
+        if(active.runningSince !== null) return;
+        active.runningSince = now;
+        active.updatedAt = now;
+      } else {
+        const task = draft.tasks.find(task => task.id === taskId);
+        if(!task) return;
+        const phase = draft.nextBreak?.taskId === task.id ? draft.nextBreak.phase : firstPhase(task);
+        draft.active = begin(id, task, phase, now);
+      }
+      return {action: 'start'};
+    }
+    if(action === 'pause' && active?.runningSince != null){
+      active.updatedAt = now;
+      pause(active, now);
+      return {action: 'pause'};
+    }
+    if(action === 'stop' && active) return finishTimer(draft, active, now, false);
+    if(action === 'reset' && (active || draft.nextBreak?.taskId === taskId)){
+      draft.active = null;
+      draft.nextBreak = null;
+      return {action: 'reset'};
+    }
+  }
+
+  function requireValue(valid) {
+    if (!valid) throw new TypeError('Invalid DayStudy backup');
+  }
+
+  function backup(value) {
+    requireValue(isObject(value) && (value.schemaVersion === undefined || value.schemaVersion === 1));
+    requireValue(Array.isArray(value.tasks) && value.tasks.length > 0 && isObject(value.sessions));
+    requireValue(value.deletedTasks === undefined || isObject(value.deletedTasks));
+    requireValue(value.goals === undefined || Array.isArray(value.goals));
+    const taskIds = new Set();
+    const sessionIds = new Set();
+    const goalIds = new Set();
+    const tasks = value.tasks.map(task => {
+      requireValue(isObject(task) && isId(task.id) && !taskIds.has(task.id) && isName(task.name) &&
+        MODES.has(task.timerMode) && isObject(task.settings));
+      const bounds = task.timerMode === 'pomodoro'
+        ? {focusDuration: 180, shortBreak: 60, longBreak: 120, sessionsBeforeLongBreak: 12}
+        : task.timerMode === 'countdown' ? {duration: 480} : {};
+      for (const [key, max] of Object.entries(bounds)) {
+        requireValue(task.settings[key] === undefined || bounded(task.settings[key], 1, max));
+      }
+      requireValue(task.settings.soundMode === undefined || ALERTS.has(task.settings.soundMode));
+      taskIds.add(task.id);
+      return {id: task.id, name: task.name, color: color(task.color), timerMode: task.timerMode,
+        settings: taskSettings(task), createdAt: typeof task.createdAt === 'string' ? task.createdAt.slice(0, 32) : ''};
+    });
+    const deletedTasks = Object.fromEntries(Object.entries(value.deletedTasks || {}).map(([id, task]) => {
+      requireValue(isId(id) && isObject(task) && isName(task.name));
+      return [id, {name: task.name, color: color(task.color)}];
+    }));
+    const sessions = Object.fromEntries(Object.entries(value.sessions).map(([date, rows]) => {
+      requireValue(validDate(date) && Array.isArray(rows));
+      return [date, rows.map(row => {
+        requireValue(isObject(row) && isId(row.id) && !sessionIds.has(row.id) && isId(row.taskId) &&
+          Number.isSafeInteger(row.duration) && row.duration >= 0 &&
+          typeof row.startTime === 'string' && /^\d{1,2}:\d{2}(?::\d{2})?$/.test(row.startTime));
+        sessionIds.add(row.id);
+        const session = {id: row.id, taskId: row.taskId, duration: row.duration, startTime: row.startTime.padStart(5, '0')};
+        if (isName(row.name)) session.name = row.name;
+        if (row.color !== undefined) session.color = color(row.color);
+        if (['focus', 'countdown', 'countup'].includes(row.phase)) session.phase = row.phase;
+        if (Number.isSafeInteger(row.startedAt) && Number.isSafeInteger(row.endedAt) && row.endedAt >= row.startedAt) {
+          session.startedAt = row.startedAt;
+          session.endedAt = row.endedAt;
+        }
+        return session;
+      })];
+    }));
+    const goals = (value.goals || []).map(goal => {
+      requireValue(isObject(goal) && isId(goal.id) && !goalIds.has(goal.id) && isName(goal.name) &&
+        validDate(goal.createdAt) && (goal.archivedAt === undefined || validDate(goal.archivedAt)) &&
+        (goal.recurring === undefined || typeof goal.recurring === 'boolean') &&
+        (goal.done === undefined || isObject(goal.done)));
+      goalIds.add(goal.id);
+      const done = Object.fromEntries(Object.entries(goal.done || {}).filter(([date, finished]) => {
+        requireValue(validDate(date) && typeof finished === 'boolean');
+        return finished;
+      }));
+      return {id: goal.id, name: goal.name, createdAt: goal.createdAt, recurring: !!goal.recurring, done,
+        ...(goal.archivedAt ? {archivedAt: goal.archivedAt} : {})};
+    });
+    return {tasks, sessions, deletedTasks, goals};
+  }
+
+  function merge(data, incoming) {
+    const tasks = new Set(data.tasks.map(task => task.id));
+    const goals = new Set(data.goals.map(goal => goal.id));
+    const ids = new Set(Object.values(data.sessions).flatMap(rows => rows.map(row => row.id)));
+    for (const task of incoming.tasks) {
+      if (!tasks.has(task.id) && !Object.hasOwn(data.deletedTasks, task.id)) {
+        data.tasks.push(task);
+      }
+    }
+    for (const [id, task] of Object.entries(incoming.deletedTasks)) {
+      if (!Object.hasOwn(data.deletedTasks, id)) data.deletedTasks[id] = task;
+    }
+    let added = 0;
+    for (const [date, rows] of Object.entries(incoming.sessions)) {
+      for (const row of rows) {
+        if (ids.has(row.id)) continue;
+        (data.sessions[date] ||= []).push(row);
+        ids.add(row.id);
+        added++;
+      }
+    }
+    for (const goal of incoming.goals) {
+      if (!goals.has(goal.id)) data.goals.push(goal);
+    }
+    return added;
+  }
+
+  return {KEY, localDate, color, bounded, taskSettings, firstPhase, phaseDuration, begin, elapsed, pause, isBreak, record, transition, backup, merge};
+})();
+if (typeof module === 'object') module.exports = Study;
