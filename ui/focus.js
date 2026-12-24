@@ -43,6 +43,7 @@ async function notifyTimer(request) {
       phase: a.phase,
       lang: 'zh',
       stateLabel: Study.isBreak(a.phase) ? '休息中' : '进行中',
+      strict: !!data.noPause && !Study.isBreak(a.phase),
       pauseLabel: '暂停',
       resumeLabel: '继续',
       stopLabel: '停止',
@@ -84,7 +85,7 @@ async function begin(id, queue = [], rest = false) {
     if (out) {
       d.active.queue = queue;
       const quotes = [d.quote || '红专并进，理实交融', ...(d.quotes || [])];
-      const index = d.quoteIndex || 0;
+      const index = d.randomQuote ? Math.floor(Math.random() * quotes.length) : d.quoteIndex || 0;
       d.active.quote = quotes[(rest ? Math.max(0, index - 1) : index) % quotes.length];
       if (!rest) d.quoteIndex = index + 1;
       if (rest) d.active.focusId = lastSession;
@@ -93,11 +94,18 @@ async function begin(id, queue = [], rest = false) {
   });
   if (result) {
     closeModal();
+    if (!rest) {
+      mode = data.defaultSound || 'off';
+      volume = data.soundLevel ?? 30;
+    }
     showFocus(true);
+    if (data.autoRotate && !landscape) rotateScreen(true);
+    const sessionId = data.active.id;
     if (data.defaultAwake && !awake) keepAwake(true);
     render();
     playAudio();
-    notifyTimer(true);
+    await notifyTimer(true);
+    if (data.active?.id === sessionId) startProtection();
   }
 }
 function showFocus(animate = false) {
@@ -173,10 +181,12 @@ async function timer(action) {
       else playAudio();
       if (!focusView.hidden) showFocus();
       notifyTimer(false);
+      guardState();
       return;
     }
     stopAudio();
     overlayId = null;
+    await stopProtection();
     if (NATIVE) {
       if (!result.natural) await NATIVE.cancelDone().catch(() => {});
       await NATIVE.stop().catch(() => {});
@@ -213,6 +223,21 @@ async function timer(action) {
         easing: 'ease-out',
       });
     if (action === 'reset' && result.action === 'reset') return;
+    if (Study.isBreak(a.phase) && data.returnHome === false)
+      return popup(
+        '休息结束',
+        btn('begin:' + a.task.id, '再来一次', 'primary') + btn('close', '返回主页', 'wide'),
+      );
+    if (
+      result.natural &&
+      data.nightPrompt !== false &&
+      new Date().getHours() >= 21 &&
+      (result.recorded || Study.isBreak(a.phase))
+    )
+      return popup(
+        '今日专注已完成',
+        btn('checkPoster', '打卡 | 保存', 'primary') + btn('close', '稍后再说', 'wide'),
+      );
     if (result.timeout)
       toast('暂停已超时，' + (result.recorded ? '已保存 ' + duration(result.recorded) : '不足 5 秒，未记录'));
     else
@@ -253,6 +278,7 @@ Object.assign(actions, {
   },
   reset: async () => {
     const a = data.active;
+    if (a && data.noPause && !Study.isBreak(a.phase)) return strictStop();
     if (!a || !confirm('放弃本次进度并重新计时？')) return;
     const rest = Study.isBreak(a.phase);
     await timer('reset');
@@ -298,7 +324,7 @@ if (NATIVE)
     if (!a || a.id !== d.sessionId || d.revision !== (a.updatedAt ?? a.startedAt)) return;
     if (d.action === 'timeout') timer('tick');
     if (d.action === 'resume' && a.runningSince == null) timer('start');
-    if (['pause', 'stop'].includes(d.action)) timer(d.action);
+    if (['pause', 'stop'].includes(d.action) && (!data.noPause || Study.isBreak(a.phase))) timer(d.action);
   });
 let lastSession,
   overlayId = null,
@@ -317,6 +343,7 @@ function stopPanel() {
   const a = data.active;
   if (!a) return;
   const rest = Study.isBreak(a.phase);
+  if (!rest && data.noPause) return strictStop();
 
   popup(
     '请选择您的操作',

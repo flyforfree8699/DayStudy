@@ -42,7 +42,16 @@ const icons = {
   check: 'M3 12l6 6L21 6',
   close: 'M5 5l14 14M19 5L5 19',
   help: 'M12 2a10 10 0 1 0 .01 0M9 9a3 3 0 1 1 4 3q-1 0-1 2M12 17h.01',
-  empty: 'M2 11h20v10H2ZM2 11l4-5h12l4 5M9 11q3 5 6 0M9 16h.1M15 16h.1M10 19q2-2 4 0M12 3V1M7 3L5 1M17 3l2-2',
+  empty:
+    'M2 11h7q3 6 6 0h7v10H2ZM2 11l5-5h10l5 5M7 9h10M8 16l1 1m0-1-1 1m7-1 1 1m0-1-1 1M11 19q1-1.5 2 0M12 3V1M7 3L5.5 1.5M17 3l1.5-1.5',
+  bell: 'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zm6 3q2 3 4 0',
+  palette: 'M12 2a10 10 0 1 0 0 20c4 0-1-7 4-7s6-1 6-5q-1-7-10-8M6 11h.1M9 7h.1M14 6h.1M18 10h.1',
+  blocked: 'M3 3l18 18M6 6v12a2 2 0 0 0 2 2h7M10 3h6q2 0 2 2v10M11 17h2',
+  photo: 'M3 3h18v18H3ZM3 17l6-6 4 4 3-3 5 5M15 7h.1',
+  alarm: 'M4 14a8 8 0 1 1 16 0 8 8 0 1 1-16 0M2 6l4-4m16 4-4-4m-6 8v5l3 1',
+  moon: 'M19 16A9 9 0 0 1 8 4a9 9 0 1 0 11 12M17 3v6m-3-3h6',
+  search: 'M3 10a7 7 0 1 1 14 0 7 7 0 1 1-14 0m12 5 6 6',
+  arrow: 'M21 12H3m7-7-7 7 7 7',
   up: 'M6 15l6-6 6 6',
   down: 'M6 9l6 6 6-6',
   left: 'M15 6l-6 6 6 6',
@@ -93,6 +102,8 @@ function toast(message) {
   if (modal.open) modal.append(box);
 }
 function closeModal() {
+  modal.oninput = null;
+  modal.back = null;
   document.body.append($('#notice'));
   modal.close();
   modal.innerHTML = '';
@@ -128,7 +139,7 @@ function read() {
   const raw = localStorage.getItem(Study.KEY);
   if (!raw) return Planner.defaults();
   const saved = JSON.parse(raw);
-  if (!Array.isArray(saved?.tasks) || !saved.tasks.length || !saved.sessions || Array.isArray(saved.sessions))
+  if (!Array.isArray(saved?.tasks) || !saved.sessions || Array.isArray(saved.sessions))
     throw Error('数据异常');
   return { ...Planner.defaults(), ...saved, pauseMinutes: saved.pauseMinutes || 3 };
 }
@@ -170,6 +181,9 @@ async function save(fn) {
   return ok;
 }
 function dismiss() {
+  if ($('.tipLayer')) return $('.tipLayer').remove();
+  if (modal.back) return modal.back();
+
   if (!modal.matches('.paused,.stopPanel') || matchMedia('(prefers-reduced-motion: reduce)').matches)
     return closeModal();
   if (modal.classList.contains('leaving')) return;

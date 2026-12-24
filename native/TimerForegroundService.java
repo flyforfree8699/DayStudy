@@ -292,7 +292,7 @@ public class TimerForegroundService extends Service {
             PendingIntent pausePi = PendingIntent.getService(this, 1,
                     actionIntent(ACTION_PAUSE_BTN, cfg),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            b.addAction(0, cfg.pauseLabel, pausePi);
+            if (!cfg.strict) b.addAction(0, cfg.pauseLabel, pausePi);
         } else if (cfg.isPaused) {
             PendingIntent resumePi = PendingIntent.getService(this, 2,
                     actionIntent(ACTION_RESUME_BTN, cfg),
@@ -302,7 +302,7 @@ public class TimerForegroundService extends Service {
         PendingIntent stopPi = PendingIntent.getService(this, 3,
                 actionIntent(ACTION_STOP_BTN, cfg),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        b.addAction(0, cfg.stopLabel, stopPi);
+        if (!cfg.strict) b.addAction(0, cfg.stopLabel, stopPi);
 
         return b.build();
     }
@@ -326,6 +326,7 @@ public class TimerForegroundService extends Service {
         String stopLabel = "停止";
         boolean overlay;
         long pauseDeadline;
+        boolean strict;
         boolean isRunning = true;
         boolean isPaused = false;
         long remainingMs = 0L;
@@ -355,6 +356,7 @@ public class TimerForegroundService extends Service {
         c.stopLabel = o.optString("stopLabel", "停止");
         c.overlay = o.optBoolean("overlay", false);
         c.pauseDeadline = o.optLong("pauseDeadline", 0L);
+        c.strict = o.optBoolean("strict",false);
         c.isRunning = o.optBoolean("running", true);
         c.isPaused = o.optBoolean("paused", false);
         c.remainingMs = o.optLong("remainingMs", 0L);

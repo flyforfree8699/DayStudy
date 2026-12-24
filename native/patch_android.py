@@ -12,6 +12,7 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 ET.register_namespace("android", ANDROID[1:-1])
 PERMISSIONS = (
     "ACCESS_NETWORK_STATE",
+    "ACCESS_NOTIFICATION_POLICY",
     "POST_NOTIFICATIONS",
     "PACKAGE_USAGE_STATS",
     "SYSTEM_ALERT_WINDOW",
@@ -41,7 +42,7 @@ for short_name in PERMISSIONS:
     if not any(node.get(ANDROID + "name") == name for node in root_element.findall("uses-permission")):
         ET.SubElement(root_element, "uses-permission", {ANDROID + "name": name})
 
-for tag, name in (("service", ".TimerForegroundService"), ("receiver", ".TimerSoundReceiver")):
+for tag, name in (("service", ".TimerForegroundService"), ("receiver", ".TimerSoundReceiver"), ("receiver", ".QuietSession")):
     node = next((node for node in app.findall(tag) if node.get(ANDROID + "name") == name), None)
     if node is None:
         node = ET.SubElement(app, tag, {ANDROID + "name": name})
@@ -54,6 +55,13 @@ for tag, name in (("service", ".TimerForegroundService"), ("receiver", ".TimerSo
                 ANDROID + "name": key,
                 ANDROID + "value": "Displays an active study timer and its controls",
             })
+
+if not any(node.get(ANDROID + "name") == ".StudyWidget" for node in app.findall("receiver")):
+    widget = ET.SubElement(app, "receiver", {ANDROID + "name": ".StudyWidget", ANDROID + "exported": "false"})
+    ET.SubElement(ET.SubElement(widget, "intent-filter"), "action",
+                  {ANDROID + "name": "android.appwidget.action.APPWIDGET_UPDATE"})
+    ET.SubElement(widget, "meta-data", {ANDROID + "name": "android.appwidget.provider",
+                                      ANDROID + "resource": "@xml/study_widget"})
 
 ET.indent(tree, space="    ")
 tree.write(manifest, encoding="utf-8", xml_declaration=True)

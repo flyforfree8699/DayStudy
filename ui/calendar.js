@@ -1,8 +1,10 @@
 let viewed = today(),
   reverseHistory = true,
   summary = false;
+const filteredHistory = (...range) =>
+  chartRows(...range).filter((r) => !historyFilter || r.taskId === historyFilter);
 const historyRows = () =>
-  chartRows(viewed, viewed).sort(
+  filteredHistory(viewed, viewed).sort(
     (a, b) => a.startTime.localeCompare(b.startTime) * (reverseHistory ? -1 : 1),
   );
 function historyPage() {
@@ -19,7 +21,7 @@ function historyPage() {
         day === viewed ? 'current' : '',
         day === today() ? 'now' : '',
         day < a || day > b ? 'dim' : '',
-        data.sessions[day]?.length ? 'hasRows' : '',
+        filteredHistory(day, day).length ? 'hasRows' : '',
       ].join(' '),
     );
   }
@@ -73,13 +75,18 @@ function historyPage() {
     null,
     'history',
   );
+  if (historyFilter && !scope)
+    modal.back = () => {
+      historyFilter = null;
+      detail();
+    };
 }
 function noteKey(r) {
   return r.id.endsWith('-' + r.date) ? r.id.slice(0, -11) : r.id;
 }
 function weekly() {
   const [from, to] = bounds(viewed, 'week'),
-    rows = chartRows(from, to);
+    rows = filteredHistory(from, to);
   const days = Array.from({ length: 7 }, (_, i) => shift(from, i));
   const start = (r) => +r.startTime.slice(0, 2) + +r.startTime.slice(3, 5) / 60;
   const first = Math.min(17, ...rows.map((r) => Math.floor(start(r))));
@@ -159,6 +166,7 @@ function weekly() {
 }
 Object.assign(actions, {
   history: () => {
+    historyFilter = null;
     viewed = today();
     historyPage();
   },
@@ -186,7 +194,7 @@ Object.assign(actions, {
   shareDay: () => share(viewed + '　专注 ' + duration(seconds(historyRows()))),
   shareWeek: () => {
     const range = bounds(viewed, 'week');
-    return share(range.join(' ～ ') + '　专注 ' + duration(seconds(chartRows(...range))));
+    return share(range.join(' ～ ') + '　专注 ' + duration(seconds(filteredHistory(...range))));
   },
   historyDetail: (i) => {
     const r = historyRows()[i];
@@ -219,40 +227,45 @@ Object.assign(actions, {
       historyPage();
   },
   manual: () =>
-    popup(
-      '补录专注',
-      row(
-        '待办',
-        '<select id="manualTask">' +
-          data.tasks.map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>').join('') +
-          '</select>',
-      ) +
-        row('开始时间', '<input required type="time" id="manualTime" value="08:00">') +
-        field('manualMinutes', '时长（分钟）', 25, 1, 1440),
-      async () => {
-        const t = taskById($('#manualTask').value),
-          time = $('#manualTime').value,
-          mins = +$('#manualMinutes').value;
-        const start = Date.parse(viewed + 'T' + time),
-          end = start + mins * 60000;
-        if (end > Date.now() || end > Date.parse(shift(viewed, 1) + 'T00:00'))
-          return toast('仅支持补录当天已结束的专注');
-        if (
-          await save((d) => {
-            (d.sessions[viewed] ??= []).push({
-              id: uid() + '-' + viewed,
-              taskId: t.id,
-              name: t.name,
-              color: t.color,
-              startTime: time,
-              duration: mins * 60,
-              startedAt: start,
-              endedAt: end,
-              phase: 'countup',
-            });
-          })
-        )
-          historyPage();
-      },
-    ),
+    !data.tasks.length
+      ? toast('请先创建待办')
+      : popup(
+          '补录专注',
+          row(
+            '待办',
+            '<select id="manualTask">' +
+              data.tasks
+                .filter((t) => !historyFilter || historyFilter === t.id)
+                .map((t) => '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>')
+                .join('') +
+              '</select>',
+          ) +
+            row('开始时间', '<input required type="time" id="manualTime" value="08:00">') +
+            field('manualMinutes', '时长（分钟）', 25, 1, 1440),
+          async () => {
+            const t = taskById($('#manualTask').value),
+              time = $('#manualTime').value,
+              mins = +$('#manualMinutes').value;
+            const start = Date.parse(viewed + 'T' + time),
+              end = start + mins * 60000;
+            if (end > Date.now() || end > Date.parse(shift(viewed, 1) + 'T00:00'))
+              return toast('仅支持补录当天已结束的专注');
+            if (
+              await save((d) => {
+                (d.sessions[viewed] ??= []).push({
+                  id: uid() + '-' + viewed,
+                  taskId: t.id,
+                  name: t.name,
+                  color: t.color,
+                  startTime: time,
+                  duration: mins * 60,
+                  startedAt: start,
+                  endedAt: end,
+                  phase: 'countup',
+                });
+              })
+            )
+              historyPage();
+          },
+        ),
 });

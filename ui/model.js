@@ -71,18 +71,9 @@ const Planner = (() => {
     return start <= now && end > now ? +end : 0;
   }
   function defaults() {
-    const tasks = ['复变', '物理'].map((name, i) => ({
-      name,
-      id: 'daystudy-' + i,
-      timerMode: 'pomodoro',
-      cover: ['#369fa9', '#aa5879'][i],
-      color: ['#ff8c9e', '#8acfc9'][i],
-      settings: { focusDuration: 45, shortBreak: 5, soundMode: 'silent' },
-      createdAt: new Date().toISOString(),
-    }));
     return {
       pauseMinutes: 3,
-      tasks,
+      tasks: [],
       sessions: {},
       deletedTasks: {},
       goals: [],

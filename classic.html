@@ -573,9 +573,7 @@ function uid(){
 
 function defaultData(){
   return {
-    tasks:[{id:'default-focus', name:t('专注学习'), timerMode:'pomodoro',
-      settings:{focusDuration:45, shortBreak:5, longBreak:15, sessionsBeforeLongBreak:4, soundMode:'silent'},
-      color:'#6366f1', createdAt:new Date().toISOString()}],
+    tasks:[],
     sessions:{}, deletedTasks:{}, goals:[], active:null, nextBreak:null, pomodoros:{}
   };
 }
@@ -584,7 +582,7 @@ function readData(){
   const text = localStorage.getItem(STORAGE_KEY);
   if(!text) return defaultData();
   const saved = JSON.parse(text);
-  if(!Array.isArray(saved?.tasks) || !saved.tasks.length || !saved.sessions || Array.isArray(saved.sessions)){
+  if(!Array.isArray(saved?.tasks) || !saved.sessions || Array.isArray(saved.sessions)){
     throw new TypeError('Invalid saved data');
   }
   return {...saved, deletedTasks:saved.deletedTasks || {}, goals:saved.goals || [], pomodoros:saved.pomodoros || {},
@@ -596,12 +594,12 @@ let data;
 try{ data = readData(); }
 catch(error){ data = defaultData(); loadFailed = true; }
 const SELECTED_TASK_KEY = 'study_selected_task';
-let currentTaskId = data.active?.task.id || data.tasks[0].id;
+let currentTaskId = data.active?.task.id || data.tasks[0]?.id;
 try{ if(!data.active) currentTaskId = sessionStorage.getItem(SELECTED_TASK_KEY) || currentTaskId; }catch(error){}
 let timerInterval;
 
 function syncView(){
-  currentTaskId = data.active?.task.id || (data.tasks.some(task => task.id === currentTaskId) ? currentTaskId : data.tasks[0].id);
+  currentTaskId = data.active?.task.id || (data.tasks.some(task => task.id === currentTaskId) ? currentTaskId : data.tasks[0]?.id);
   updateTimerDisplay();
   renderTaskSelector();
   renderTaskList();
@@ -1038,12 +1036,12 @@ function renderTaskList(){
   document.getElementById('taskList').replaceChildren(...rows);
 }
 async function deleteTask(task){
-  if(data.tasks.length <= 1){ showToast(t('至少保留一个任务')); return; }
+
   if(data.active?.task.id === task.id){ showToast(t('请先结束当前计时')); return; }
   if(!confirm(t('删除任务「') + task.name + t('」？已有记录不受影响。'))) return;
   const removed = await mutate(draft => {
     const current = draft.tasks.find(item => item.id === task.id);
-    if(!current || draft.tasks.length <= 1 || draft.active?.task.id === task.id) return;
+    if(!current || draft.active?.task.id === task.id) return;
     draft.deletedTasks[task.id] = {name:current.name, color:Study.color(current.color)};
     draft.tasks = draft.tasks.filter(item => item.id !== task.id);
     delete draft.pomodoros[task.id];

@@ -1,7 +1,10 @@
-const CACHE = 'daystudy-shell-v4';
+const CACHE = 'daystudy-shell-v5';
 const SHELL = [
   './classic.html',
   './ui/mobile.css',
+  './ui/panels.css',
+  './ui/panels.js',
+  './ui/settings.js',
   './ui/common.js',
   './ui/model.js',
   './ui/tasks.js',

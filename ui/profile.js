@@ -30,7 +30,7 @@ async function paintPhotos(root = document) {
         (key === 'poster' && data.active ? await photoStore('focus-' + data.active.task.id) : null) ||
         (key.startsWith('focus-') || key === 'poster' ? await photoStore('focus') : null);
       if (el.isConnected && el.dataset.photo === key) {
-        el.style.backgroundImage = image ? 'linear-gradient(#0001,#0003),url("' + image + '")' : 'none';
+        el.style.backgroundImage = image ? 'linear-gradient(#0001,#0003),url("' + image + '")' : '';
         if (el.classList.contains('avatar')) el.classList.toggle('hasPhoto', !!image);
       }
     } catch {
@@ -97,7 +97,7 @@ function profile() {
  <div class="badges"><span>共专注${streak.days}天</span><span>连续专注${streak.count}天</span></div></div>
  <div class="blocks">${shortcuts()}
  <div>${item('backup', 'cloud', '备份 | 恢复', '本机学习数据')}</div>
- <div>${item('settings', 'clock', '专注计时核心设置', '专注时长 | 专注格言 | 休息时长') + item('appearance', 'shirt', '海报背景和外观', '待办和专注背景') + item('navigation', 'layout', '自定义底栏模块', '选择要在主界面展示的功能') + item('theme', 'stats', '主题颜色搭配', '主题色 | 专注分布图配色', '<i></i>') + item('calendar', 'calendar', '打卡日历', '回顾学习记录') + item('classic', 'book', '经典版与每日目标', '保留原版界面和语言设置')}</div></div>`;
+ <div>${item('settings', 'clock', '专注计时核心设置', '专注时长 | 专注格言 | 休息时长') + item('appearance', 'shirt', '海报背景和外观', '待办和专注背景') + item('navigation', 'layout', '自定义底栏模块', '选择要在主界面展示的功能') + item('theme', 'palette', '主题颜色搭配', '主题色 | 专注分布图配色', '<i></i>') + item('widgets', 'layout', '桌面小组件选项', '今日专注时长与次数') + item('otherPrefs', 'settings', '其他设置', '待办归档与数据备份') + '</div><div>' + item('help', 'help', '帮助 | 常见问题') + item('calendar', 'calendar', '打卡日历', '回顾学习记录') + item('classic', 'book', '经典版与每日目标', '保留原版界面和语言设置')}</div></div>`;
 }
 function quickMenu() {
   popup(
@@ -108,70 +108,11 @@ function quickMenu() {
     null,
     'quick',
   );
-  $('.quick .bar .icon').outerHTML =
-    ib('appearance', 'shirt', '外观') + ib('settings', 'settings', '计时设置');
+  $('.quick .bar .icon').outerHTML = ib('skinMenu', 'shirt', '外观') + ib('settings', 'settings', '计时设置');
 }
 function eventDays(event) {
   const n = Math.round((Date.parse(event.date) - Date.parse(today())) / 86400000);
   return n === 0 ? '就是今天' : (n < 0 ? '已过 ' : '还剩 ') + Math.abs(n) + ' 天';
-}
-function future() {
-  popup(
-    '未来倒计时',
-    data.events
-      .slice()
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((v) =>
-        btn(
-          'eventView:' + v.id,
-          '<b>' +
-            esc(v.name) +
-            '</b><span>' +
-            eventDays(v) +
-            '</span><small>' +
-            esc(v.note || '定好时间') +
-            '</small><small>' +
-            esc(v.date) +
-            '</small>',
-          'eventTile',
-        ),
-      )
-      .join('') + btn('editDate', '＋ 添加未来倒计时', 'capsule'),
-    null,
-    'history',
-  );
-}
-function editDate(id) {
-  const old = data.events.find((e) => e.id === id);
-  popup(
-    old ? '编辑未来倒计时' : '添加未来倒计时',
-    '<input id="event" placeholder="事件名称" maxlength="50" required value="' +
-      esc(old?.name) +
-      '"><input id="eventNote" maxlength="80" placeholder="备注" value="' +
-      esc(old?.note) +
-      '">' +
-      row('目标日期', '<input type="date" id="date" value="' + (old?.date || today()) + '" required>'),
-    async () => {
-      const event = {
-        id: id || uid(),
-        name: $('#event').value.trim(),
-        date: $('#date').value,
-        note: $('#eventNote').value,
-      };
-      if (!event.name) return toast('请填写名称');
-      if (
-        await save((d) => {
-          if (old)
-            Object.assign(
-              d.events.find((v) => v.id === id),
-              event,
-            );
-          else d.events.push(event);
-        })
-      )
-        future();
-    },
-  );
 }
 function eventView(id) {
   const v = data.events.find((e) => e.id === id);
@@ -201,6 +142,7 @@ function eventView(id) {
   );
   modal.querySelector('form').dataset.photo = 'event-' + id;
   paintPhotos(modal);
+  modal.back = future;
 }
 function checkin() {
   const n = new Date(),
@@ -349,8 +291,7 @@ Object.assign(actions, {
   photo,
   poster,
   checkin,
-  dates: future,
-  editDate,
+
   eventView,
   shareDate: (id) => {
     const v = data.events.find((e) => e.id === id);
@@ -383,95 +324,7 @@ Object.assign(actions, {
   help: () =>
     info(
       '快速使用帮助',
-      '点击右上角 + 添加待办，点击卡片左侧编辑，右侧开始。<br><br>待办集可以连续执行多个待办。计时低于 5 秒不保存，暂停时间和休息时间不计入统计。<br><br>学习数据与图片均保存在本机，建议定期备份。',
-    ),
-  strict: () =>
-    popup(
-      '学霸模式选项',
-      row('学霸模式', toggle('strict', data.strict)) +
-        '<p>专注时离开应用会在本机记录一次打断。</p>' +
-        row('严格模式', toggle('noPause', data.noPause)) +
-        '<p>关闭专注页暂停操作，仍可结束计时。</p>' +
-        btn('lockSettings', '提升强制性选项', 'wide'),
-      () =>
-        save((d) => {
-          d.strict = $('#strict').checked;
-          d.noPause = $('#noPause').checked;
-        }),
-    ),
-  settings: () =>
-    popup(
-      '专注计时核心设置',
-      row('默认开启屏幕常亮', toggle('defaultAwake', data.defaultAwake)) +
-        row('记住待办集的展开状态', toggle('remember', data.remember)) +
-        row('待办较多时可下拉搜索', toggle('searchable', data.searchable !== false)) +
-        field('defaultTime', '新待办默认时长', data.minutes || 25) +
-        field('defaultRest', '默认休息时长', data.rest || 5, 1, 60) +
-        field('pauseMinutes', '暂停上限（分钟）', data.pauseMinutes, 1, 60) +
-        row(
-          '结束时询问打断原因',
-          '<input id="ask" type="checkbox" ' + (data.askReason ? 'checked' : '') + '>',
-        ) +
-        '<h4>自定义番茄格言</h4><input id="quote" maxlength="60" placeholder="专注格言" value="' +
-        esc(data.quote || '红专并进，理实交融') +
-        '"><textarea id="quotes" maxlength="1500" placeholder="添加更多格言，每行一条，新专注时轮换">' +
-        esc((data.quotes || []).join('\n')) +
-        '</textarea>',
-      () =>
-        save((d) => {
-          d.pauseMinutes = +$('#pauseMinutes').value;
-          d.defaultAwake = $('#defaultAwake').checked;
-          d.remember = $('#remember').checked;
-          d.expanded = d.remember ? [...expanded] : [];
-          d.searchable = $('#searchable').checked;
-          d.minutes = +$('#defaultTime').value;
-          d.rest = +$('#defaultRest').value;
-          d.askReason = $('#ask').checked;
-          d.quote = $('#quote').value.trim();
-          d.quotes = $('#quotes')
-            .value.split('\n')
-            .map((v) => v.trim().slice(0, 60))
-            .filter(Boolean);
-          d.quoteIndex = 0;
-        }),
-    ),
-  appearance: () =>
-    popup(
-      '海报背景和外观',
-      btn('looks', '计时器外观', 'wide') +
-        photoControls('profile', '我的页头') +
-        photoControls('home', '主界面背景') +
-        photoControls('poster', '打卡海报') +
-        photoControls('focus', '默认专注背景') +
-        data.tasks
-          .map(
-            (t) =>
-              photoControls('card-' + t.id, esc(t.name) + ' · 卡片') +
-              photoControls('focus-' + t.id, esc(t.name) + ' · 专注'),
-          )
-          .join(''),
-    ),
-  theme: () =>
-    popup(
-      '主题颜色搭配',
-      row('主题色', '<input type="color" id="theme" value="' + Study.color(data.theme || '#055ea8') + '">') +
-        data.tasks
-          .map((t) =>
-            row(
-              esc(t.name),
-              '<input class="taskColor" type="color" data-id="' +
-                esc(t.id) +
-                '" value="' +
-                Study.color(t.color) +
-                '">',
-            ),
-          )
-          .join(''),
-      () =>
-        save((d) => {
-          d.theme = $('#theme').value;
-          $$('.taskColor').forEach((el) => (d.tasks.find((t) => t.id === el.dataset.id).color = el.value));
-        }),
+      '点击右上角 + 添加待办，点击卡片左侧查看详情或编辑，右侧开始。<br><br>待办集可以连续执行多个待办。计时低于 5 秒不保存，暂停时间和休息时间不计入统计。<br><br>学习数据与图片均保存在本机，建议定期备份。',
     ),
   user: () =>
     popup(
@@ -484,8 +337,8 @@ Object.assign(actions, {
     ),
   navigation: () =>
     popup(
-      '自定义底栏模块',
-      ['groups', 'lock', 'stats', ...Object.keys(extraTabs)]
+      '自定义主界面功能模块',
+      ['tasks', 'groups', 'lock', ...Object.keys(extraTabs)]
         .map((k) =>
           row(
             names[k] || extraTabs[k][0],
@@ -499,7 +352,10 @@ Object.assign(actions, {
         .join(''),
       () =>
         save((d) => {
-          d.hiddenTabs = $$('.navOption:not(:checked)').map((el) => el.value);
+          d.hiddenTabs = $$('.navOption:not(:checked)')
+            .map((el) => el.value)
+            .filter((k) => names[k]);
+          if (d.hiddenTabs.includes(tab)) tab = 'mine';
           d.extraTabs = $$('.navOption:checked')
             .map((el) => el.value)
             .filter((k) => extraTabs[k]);

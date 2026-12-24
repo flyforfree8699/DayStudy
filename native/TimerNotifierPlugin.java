@@ -32,6 +32,14 @@ import java.nio.charset.StandardCharsets;
         @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS})
 })
 public class TimerNotifierPlugin extends Plugin {
+    @PluginMethod
+    public void widget(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("requested", StudyWidget.update(getContext(), call.getString("day", ""),
+                call.getInt("seconds", 0), call.getInt("count", 0), call.getBoolean("pin", false)));
+        call.resolve(result);
+    }
+
 
     private static TimerNotifierPlugin instance;
 
@@ -307,7 +315,7 @@ public class TimerNotifierPlugin extends Plugin {
                 String label = item.getPackageName();
                 try { label = pm.getApplicationLabel(pm.getApplicationInfo(label, 0)).toString(); }
                 catch (PackageManager.NameNotFoundException ignored) {}
-                rows.put(new JSObject().put("label", label).put("ms", ms));
+                rows.put(new JSObject().put("label", label).put("pkg",item.getPackageName()).put("ms", ms));
             }
             call.resolve(new JSObject().put("granted", true).put("rows", rows));
         } catch (RuntimeException e) {
@@ -406,5 +414,59 @@ public class TimerNotifierPlugin extends Plugin {
         room.worker.shutdown();
         instance=null;
         super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void quietAccess(PluginCall call){
+        if(Build.VERSION.SDK_INT<29){call.reject("勿扰模式需要 Android 10 及以上");return;}
+        boolean ok=getContext().getSystemService(android.app.NotificationManager.class).isNotificationPolicyAccessGranted();
+        try{
+            if(!ok&&call.getBoolean("open",false))
+                getActivity().startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            call.resolve(new JSObject().put("granted",ok));
+        }catch(RuntimeException e){call.reject("请在系统设置中打开勿扰权限");}
+    }
+
+    @PluginMethod
+    public void guard(PluginCall call){
+        long until=call.getData().optLong("until",0);
+        getActivity().runOnUiThread(()->{
+            if(Build.VERSION.SDK_INT>=27)getActivity().setShowWhenLocked(call.getBoolean("show",false));
+            try{
+                QuietSession.set(getContext(),until);
+                call.resolve();
+            }catch(RuntimeException e){call.reject("无法切换勿扰规则");}
+        });
+    }
+
+    @PluginMethod
+    public void leftApps(PluginCall call){
+        long end=System.currentTimeMillis(),start=call.getData().optLong("start",end);
+        com.getcapacitor.JSArray names=new com.getcapacitor.JSArray();
+        android.app.usage.UsageStatsManager manager=getContext().getSystemService(android.app.usage.UsageStatsManager.class);
+        try{
+            android.app.usage.UsageEvents events=manager.queryEvents(Math.max(start-350,end-86400000L),end);
+            android.app.usage.UsageEvents.Event event=new android.app.usage.UsageEvents.Event();
+            java.util.Set<String> unique=new java.util.HashSet<>();
+            while(events!=null&&events.hasNextEvent()){
+                events.getNextEvent(event);
+                String pkg=event.getPackageName();
+                if(event.getEventType()==1&&pkg!=null&&!pkg.equals(getContext().getPackageName())&&unique.add(pkg))names.put(pkg);
+            }
+        }catch(RuntimeException ignored){}
+        call.resolve(new JSObject().put("packages",names));
+    }
+
+    @PluginMethod
+    public void remind(PluginCall call){
+        try{
+            android.app.NotificationManager nm=getContext().getSystemService(android.app.NotificationManager.class);
+            if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new android.app.NotificationChannel("study_remind","待办提醒",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            android.app.PendingIntent open=android.app.PendingIntent.getActivity(getContext(),9,new Intent(getContext(),MainActivity.class),android.app.PendingIntent.FLAG_IMMUTABLE);
+            nm.notify(404,new androidx.core.app.NotificationCompat.Builder(getContext(),"study_remind")
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle("待办提醒")
+                .setContentText(call.getString("text","")).setContentIntent(open).setAutoCancel(true).build());
+            call.resolve();
+        }catch(RuntimeException e){call.reject("请开启通知权限");}
     }
 }

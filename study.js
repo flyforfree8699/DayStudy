@@ -21,7 +21,7 @@ const Study = (() => {
   }
 
   function taskSettings(task) {
-    const options = task.settings || {};
+    const options = task?.settings || {};
     const minutes = (value, max, fallback) => bounded(value, 1, max) ? value : fallback;
     return {
       focusDuration: minutes(options.focusDuration, 180, 45),
@@ -73,8 +73,9 @@ const Study = (() => {
     for (const [start, end] of active.intervals) {
       for (let cursor = start; cursor < end;) {
         const date = new Date(cursor);
-        const key = localDate(date);
-        const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+        const early=data.midnight && date.getHours()<4;
+        const key = early? localDate(new Date(date.getFullYear(),date.getMonth(),date.getDate()-1)):localDate(date);
+        const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + (early?0:1),data.midnight?4:0).getTime();
         const next = Math.min(end, midnight > cursor ? midnight : end);
         const day = days.get(key) || {ms: 0, first: cursor, last: next};
         day.ms += next - cursor;
@@ -160,7 +161,7 @@ const Study = (() => {
 
   function backup(value) {
     requireValue(isObject(value) && (value.schemaVersion === undefined || value.schemaVersion === 1));
-    requireValue(Array.isArray(value.tasks) && value.tasks.length > 0 && isObject(value.sessions));
+    requireValue(Array.isArray(value.tasks) && isObject(value.sessions));
     requireValue(value.deletedTasks === undefined || isObject(value.deletedTasks));
     requireValue(value.goals === undefined || Array.isArray(value.goals));
     const taskIds = new Set();
@@ -181,6 +182,8 @@ const Study = (() => {
         ...(isId(task.groupId)?{groupId:task.groupId}:{}),kind:['goal','habit'].includes(task.kind)?task.kind:'normal',
         target:bounded(task.target,1,1440)?task.target:60, untimed:task.untimed===true,
         ...(task.groupCover ? {groupCover:color(task.groupCover)} : {}),
+        ...(task.hideAfter===true?{hideAfter:true}:{}),
+        ...(typeof task.reminder==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(task.reminder)?{reminder:task.reminder}:{}),
         ...(task.cover ? {cover:color(task.cover)} : {}),
         settings: taskSettings(task), createdAt: typeof task.createdAt === 'string' ? task.createdAt.slice(0, 32) : ''};
     });
@@ -234,7 +237,7 @@ const Study = (() => {
     });
     const events=items('events',e=>{
       requireValue(isName(e.name)&&validDate(e.date));
-      return {name:e.name,date:e.date,...(typeof e.note==='string'?{note:e.note.slice(0,80)}:{})};
+      return {name:e.name,date:e.date,...(validDate(e.created)?{created:e.created}:{}),...(typeof e.note==='string'?{note:e.note.slice(0,80)}:{})};
     });
     const interruptions=items('interruptions',e=>{
       requireValue(['手机消息','临时有事','注意力分散','其他','离开应用'].includes(e.reason)&&validDate(e.date));

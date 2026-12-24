@@ -2,8 +2,24 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Study = require('../study.js');
 const Planner = require('../ui/model.js');
+function fixture() {
+  const d = Planner.defaults();
+  d.tasks.push({
+    id: 'daystudy-0',
+    name: '试验',
+    color: '#118899',
+    timerMode: 'pomodoro',
+    settings: { focusDuration: 45, shortBreak: 5 },
+  });
+  return d;
+}
+test('new installs and empty backups have no placeholder tasks', () => {
+  const d = Planner.defaults();
+  assert.deepEqual(d.tasks, []);
+  assert.deepEqual(Study.backup(d).tasks, []);
+});
 function simulate() {
-  const db = Planner.defaults(),
+  const db = fixture(),
     t0 = new Date(2026, 11, 23, 22).getTime();
   function send(action, t) {
     return Study.transition(db, action, {
@@ -55,7 +71,7 @@ test('calendar, hourly distribution and overnight schedules use local time', () 
   assert.equal(Planner.scheduleEnd(item, new Date(2026, 11, 24, 3, 30)), 0);
 });
 test('backup merge preserves groups and keeps imported schedules disabled', () => {
-  const source = Planner.defaults();
+  const source = fixture();
   source.groups.push({ id: 'math', name: '数学', color: '#0088dd', ids: ['daystudy-0'], chain: true });
   source.schedules.push({ id: 'bedtime', start: '23:00', end: '06:00', enabled: true });
   const target = Planner.defaults(),
@@ -67,4 +83,29 @@ test('backup merge preserves groups and keeps imported schedules disabled', () =
   assert.equal(target.schedules.length, 1);
   source.schedules[0].end = 'not a time';
   assert.throws(() => Study.backup(source));
+});
+test('midnight mode splits records at 04:00 only when enabled', () => {
+  for (const midnight of [true, false]) {
+    const d = fixture();
+    d.midnight = midnight;
+    const start = new Date(2026, 11, 24, 3, 59, 50).getTime();
+    Study.transition(d, 'start', { expectedId: null, taskId: d.tasks[0].id, id: 'late', now: start });
+    Study.transition(d, 'stop', { expectedId: 'late', taskId: d.tasks[0].id, id: 'end', now: start + 30000 });
+    assert.equal(Planner.seconds(d.sessions['2026-12-23'] || []), midnight ? 10 : 0);
+    assert.equal(Planner.seconds(d.sessions['2026-12-24']), midnight ? 20 : 30);
+  }
+});
+test('backup retains existing task names, reminder and event dates', () => {
+  const d = fixture();
+  Object.assign(d.tasks[0], { name: '复变', reminder: '12:20', hideAfter: true });
+  d.tasks.push({ ...d.tasks[0], name: '物理', id: 'daystudy-1' });
+  d.events.push({ id: 'date-1', date: '2027-01-01', name: '考试', created: '2026-12-23' });
+  const clean = Study.backup(d);
+  assert.deepEqual(
+    clean.tasks.map((t) => t.name),
+    ['复变', '物理'],
+  );
+  assert.equal(clean.tasks[0].reminder, '12:20');
+  assert.equal(clean.tasks[0].hideAfter, true);
+  assert.equal(clean.events[0].created, '2026-12-23');
 });

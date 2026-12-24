@@ -497,8 +497,10 @@ Object.assign(actions, {
     });
   },
   backGroup: () => {
+    const old = scope;
     scope = null;
-    actions.tab('groups');
+    actions.tab(old?.origin || 'groups');
+    if (old?.taskId) detail();
   },
   recordMenu: () =>
     darkMenu(

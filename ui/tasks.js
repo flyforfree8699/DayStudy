@@ -1,6 +1,17 @@
 let sorting = false;
+function hiddenTask(d, t) {
+  if (!t.hideAfter || t.kind !== 'normal' || d.active?.task.id === t.id) return false;
+  const now = today();
+  return (
+    Object.keys(d.sessions).some((day) => day < now && d.sessions[day].some((r) => r.taskId === t.id)) ||
+    Object.keys(d.checks[t.id] || {}).some((day) => day < now && d.checks[t.id][day])
+  );
+}
 const visibleTasks = (d) =>
-  d.tasks.filter((t) => !t.groupId || !d.groups.some((g) => g.id === t.groupId && g.ids.includes(t.id)));
+  d.tasks.filter(
+    (t) =>
+      !hiddenTask(d, t) && (!t.groupId || !d.groups.some((g) => g.id === t.groupId && g.ids.includes(t.id))),
+  );
 const expanded = new Set(data.remember ? data.expanded : []);
 function emptyState(groups) {
   return (
@@ -8,8 +19,8 @@ function emptyState(groups) {
     icon('empty') +
     '当前没有' +
     (groups ? '待办集' : '待办') +
-    '，点击右上角 + 号创建一个' +
-    (groups ? btn('groupHelp', '什么是待办集？') : '') +
+    '，点击右上角 + 号创建一个吧' +
+    (groups ? btn('groupHelp', '什么是待办集？') : btn('taskHelp', '什么是待办？')) +
     '</div>'
   );
 }
@@ -20,6 +31,14 @@ function taskMinutes(t) {
     : t.timerMode === 'countup'
       ? '正计时'
       : (t.timerMode === 'countdown' ? s.duration : s.focusDuration) + ' 分钟';
+}
+function isDone(t) {
+  if (t.untimed) return !!data.checks[t.id]?.[today()];
+  const rows = (data.sessions[today()] || []).filter((r) => r.taskId === t.id);
+  return t.kind === 'goal' ? seconds(rows) >= 60 * t.target : rows.length > 0;
+}
+function orderCards(tasks) {
+  return data.fixed || sorting ? tasks : tasks.sort((a, b) => Number(isDone(a)) - Number(isDone(b)));
 }
 function cards(groups) {
   const rows = collect(data, today(), today());
@@ -45,7 +64,7 @@ function cards(groups) {
               ? '<div class="children">' +
                 g.ids
                   .map(taskById)
-                  .filter(Boolean)
+                  .filter((t) => t && !hiddenTask(data, t))
                   .map((t) => taskCard(t, rows, g))
                   .join('') +
                 '</div>'
@@ -59,7 +78,7 @@ function cards(groups) {
     (data.searchable !== false && visibleTasks(data).length > 5
       ? '<input type="search" placeholder="搜索待办" id="findTask">'
       : '') +
-      visibleTasks(data)
+      orderCards(visibleTasks(data))
         .map((t) => taskCard(t, rows))
         .join('') || emptyState(false)
   );
@@ -91,11 +110,13 @@ function taskCard(t, rows, g) {
   );
   const start = g ? 'groupStart:' + g.id + ':' + t.id : 'begin:' + t.id;
   return (
-    '<article class="task" style="background-color:' +
+    '<article class="task' +
+    (isDone(t) && !data.noStrike ? ' finished' : '') +
+    '" style="background-color:' +
     shade +
     (g ? '">' : '" data-photo="card-' + esc(t.id) + '">') +
     btn(
-      'edit:' + t.id + (g ? ':' + g.id : ''),
+      'detail:' + t.id + (g ? ':' + g.id : ''),
       '<span>' + esc(t.name) + '</span><small>' + taskMinutes(t) + '</small>',
       'name',
     ) +
@@ -143,7 +164,11 @@ function taskForm(id, parent) {
   if (id && data.active?.task.id === id) return toast('请先结束当前专注');
   const settings = Study.taskSettings(
     task || {
-      settings: { focusDuration: data.minutes || 25, shortBreak: data.rest || 5, soundMode: 'silent' },
+      settings: {
+        focusDuration: data.minutes || 25,
+        shortBreak: data.rest || 5,
+        soundMode: data.alertMode || 'silent',
+      },
     },
   );
   const minutes = task?.timerMode === 'countdown' ? settings.duration : settings.focusDuration;
@@ -170,6 +195,7 @@ function taskForm(id, parent) {
       '<div id="customTime">' +
       field('minutes', '倒计时（分钟）', minutes, 1, 480) +
       '</div><small id="timeHint"></small></div></div>' +
+      row('普通待办完成后第二天不显示', toggle('hideAfter', task?.hideAfter ?? data.hideTomorrow ?? false)) +
       '<details ' +
       (id ? 'open' : '') +
       '><summary>展开更多高级设置</summary><div id="restOptions">' +
@@ -204,7 +230,9 @@ function taskForm(id, parent) {
       row(
         '统计颜色',
         '<input id="color" type="color" value="' +
-          Study.color(task?.color || colors[data.tasks.length % 10]) +
+          Study.color(
+            task?.color || palettes[data.palette]?.[data.tasks.length % 5] || colors[data.tasks.length % 10],
+          ) +
           '">',
       ) +
       (task
@@ -224,6 +252,7 @@ function taskForm(id, parent) {
         id: id || uid(),
         name,
         kind: selected('kind'),
+        hideAfter: selected('kind') === 'normal' && $('#hideAfter').checked,
         target: +$('#target').value,
         untimed: mode === 'none',
         timerMode,
@@ -337,7 +366,10 @@ function groupForm(id) {
   );
 }
 Object.assign(actions, {
-  edit: taskForm,
+  edit: (id, g) => {
+    taskForm(id, g);
+    if (modal.matches('.taskForm')) modal.back = () => detail(id, g);
+  },
   group: groupForm,
   add: () => (tab === 'groups' ? groupForm() : taskForm()),
   groupHelp: () =>
@@ -350,11 +382,11 @@ Object.assign(actions, {
       '普通番茄钟可选择计时方式。定目标会对照每日目标显示进度，养习惯可以每日打卡。点击卡片左侧编辑，右侧开始。',
     ),
   deleteTask: async (id) => {
-    if (data.tasks.length === 1) return toast('请至少保留一个待办');
+    if (data.active?.task.id === id) return toast('请先结束计时');
     if (!confirm('删除待办？已保存的专注记录会保留。')) return;
     if (
       await save((d) => {
-        if (d.tasks.length <= 1 || d.active?.task.id === id) throw Error('Task unavailable');
+        if (d.active?.task.id === id) throw Error('Task unavailable');
         const t = d.tasks.find((t) => t.id === id);
         d.deletedTasks[id] = { name: t.name, color: t.color };
         d.tasks = d.tasks.filter((t) => t.id !== id);

@@ -19,7 +19,9 @@ function lockScreen() {
   locked.innerHTML =
     '<h2>' +
     (rest ? '小憩' : '专注锁机') +
-    '</h2><div class="breath"><b id="lockTime"></b></div><p id="pinStatus"></p>' +
+    '</h2><small>' +
+    esc(data.quote) +
+    '</small><div class="breath"><b id="lockTime"></b></div><p id="pinStatus"></p>' +
     (!rest && NATIVE ? btn('pin', '请求系统屏幕固定', 'pinAction') : '') +
     btn('unlock', rest ? '结束小憩' : '提前结束', 'leave');
 }
@@ -67,6 +69,7 @@ async function startLock(end, rest, scheduleId) {
   if (!ok) return;
   closeModal();
   lockScreen();
+  guardState();
   lockTick();
   if (!rest && NATIVE && data.pin && !scheduleId) actions.pin();
 }
@@ -85,6 +88,7 @@ async function unlock(natural = false) {
       return true;
     });
     lockScreen();
+    guardState();
     render();
   } finally {
     pinPending = false;

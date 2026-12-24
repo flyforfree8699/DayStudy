@@ -5,16 +5,20 @@ const extraTabs = {
   room: ['自习室', 'bars'],
 };
 actions.weekSummary = () => {
+  historyFilter = null;
   summary = true;
   viewed = today();
   weekly();
 };
-let tab = 'tasks',
+let tab = ['tasks', 'groups', 'lock', 'stats', 'mine'].find((k) => !data.hiddenTabs?.includes(k)),
   lastDate = today();
 const app = $('#app');
 function render() {
+  updateWidget();
   document.documentElement.style.setProperty('--blue', Study.color(data.theme || '#055ea8'));
   app.className = tab;
+  document.documentElement.style.setProperty('--home', data.homeColor || 'transparent');
+  document.documentElement.style.setProperty('--focus', data.focusColor || 'transparent');
   const taskPage = tab === 'tasks' || tab === 'groups';
   $('header').hidden = tab === 'mine';
   $('header').innerHTML =
@@ -33,7 +37,12 @@ function render() {
     ib('menu', 'more', '更多');
   $('nav').hidden = !!scope;
   if (scope)
-    $('header').innerHTML = ib('backGroup', 'left', '返回待办集') + '<b>统计数据-' + esc(scope.name) + '</b>';
+    $('header').innerHTML =
+      ib('backGroup', 'arrow', '返回') +
+      '<b style="flex:1">统计数据-' +
+      esc(scope.name) +
+      '</b>' +
+      (scope.taskId ? ib('taskHistory', 'clock', '历史记录') : '');
   main.innerHTML = taskPage
     ? cards(tab === 'groups')
     : tab === 'stats'
@@ -93,23 +102,14 @@ window.addEventListener('storage', (e) => {
   render();
 });
 document.addEventListener('visibilitychange', () => {
-  if (
-    document.hidden &&
-    data.strict &&
-    data.active?.runningSince != null &&
-    !Study.isBreak(data.active.phase)
-  ) {
-    change((d) => {
-      d.interruptions.push({ date: today(), id: uid(), reason: '离开应用' });
-      return true;
-    });
-  }
+  trackDeparture();
   if (!document.hidden) {
     clockTick();
     lockTick();
   }
 });
 function tick() {
+  checkReminders();
   if (lastDate !== today()) {
     lastDate = today();
     render();
@@ -119,6 +119,7 @@ function tick() {
 }
 render();
 if (data.active) showFocus();
+guardState();
 tick();
 setInterval(tick, 300);
 if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);
@@ -145,8 +146,9 @@ window.dayStudyBack = () => {
     actions.sort();
     return true;
   }
-  if (tab !== 'tasks') {
-    actions.tab('tasks');
+  const home = ['tasks', 'groups', 'lock', 'stats', 'mine'].find((k) => !data.hiddenTabs?.includes(k));
+  if (tab !== home) {
+    actions.tab(home);
     return true;
   }
   return false;
