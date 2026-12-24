@@ -35,8 +35,8 @@ build_file = Path(root, "app", "build.gradle")
 build_text = build_file.read_text(encoding="utf-8")
 for key, value in {
     "applicationId": '"com.study.pomodoro.preview21"',
-    "versionCode": "3",
-    "versionName": '"2.2.0"',
+    "versionCode": "4",
+    "versionName": '"2.2.1"',
 }.items():
     build_text, count = re.subn(rf"(?m)^(\s*{key}\s+)[^\n]+", lambda m: m[1] + value, build_text)
     if count != 1:
