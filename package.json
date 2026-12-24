@@ -6,10 +6,10 @@
     "prepare:web": "mkdir -p www && cp index.html study.js ambience.js sw.js manifest.json www/ && cp -R ui icons www/"
   },
   "dependencies": {
-    "@capacitor/android": "8.4.0",
-    "@capacitor/core": "8.4.0"
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.4.0"
+    "@capacitor/cli": "8.7.2"
   }
 }
