@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+from pathlib import Path
 from xml.etree import ElementTree as ET
 
 root = sys.argv[1]
@@ -27,6 +28,20 @@ def dump(path, s):
     print("---- " + path + " ----")
     print(s)
     print("---- end ----")
+
+
+# Preserve the installed 2.1/2.2 preview application ID for in-place upgrades.
+build_file = Path(root, "app", "build.gradle")
+build_text = build_file.read_text(encoding="utf-8")
+for key, value in {
+    "applicationId": '"com.study.pomodoro.preview21"',
+    "versionCode": "3",
+    "versionName": '"2.2.0"',
+}.items():
+    build_text, count = re.subn(rf"(?m)^(\s*{key}\s+)[^\n]+", lambda m: m[1] + value, build_text)
+    if count != 1:
+        sys.exit(f"Could not set {key} in {build_file}")
+build_file.write_text(build_text, encoding="utf-8")
 
 
 # 1) AndroidManifest.xml
