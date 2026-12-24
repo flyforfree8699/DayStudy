@@ -536,7 +536,6 @@ actions.otherPrefs = () => {
   popup(
     '其他设置',
     itemLine('backup', 'cloud', '备份 | 恢复') +
-      itemLine('classic', 'book', '经典版与每日目标') +
       '<h3>已归档待办</h3>' +
       (list.map((t) => itemLine('restoreTask:' + t.id, 'check', esc(t.name), '点击恢复显示')).join('') ||
         '<p>暂无已归档待办</p>'),

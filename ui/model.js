@@ -70,6 +70,23 @@ const Planner = (() => {
     }
     return start <= now && end > now ? +end : 0;
   }
+  // A sleep check-in after midnight belongs to the preceding evening.
+  function stampDay(kind, time) {
+    const day = date(time);
+    return kind === 'sleep' && time.getHours() < 8 ? shift(day, -1) : day;
+  }
+  function sleepWindow(time) {
+    return time.getHours() >= 18 || time.getHours() < 8;
+  }
+  function logStamp(d, kind, time) {
+    if (!['wake', 'sleep'].includes(kind) || (kind === 'sleep' && !sleepWindow(time))) return false;
+    const key = stampDay(kind, time);
+    const checks = (d.checks[kind] ??= {});
+    if (checks[key]) return false;
+    // The backup format uses zero for an absent value.
+    checks[key] = Math.max(0.001, time.getHours() * 60 + time.getMinutes());
+    return true;
+  }
   function defaults() {
     return {
       pauseMinutes: 3,
@@ -87,6 +104,18 @@ const Planner = (() => {
       events: [],
     };
   }
-  return { bounds, shift, collect, seconds, hourly, streak, scheduleEnd, defaults };
+  return {
+    bounds,
+    shift,
+    collect,
+    seconds,
+    hourly,
+    streak,
+    scheduleEnd,
+    stampDay,
+    sleepWindow,
+    logStamp,
+    defaults,
+  };
 })();
 if (typeof module === 'object') module.exports = Planner;

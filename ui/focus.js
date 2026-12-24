@@ -483,94 +483,10 @@ function calculate() {
     op = key === '=' ? null : key;
   };
 }
-let posterDate = today(),
-  timeline = false,
-  bright = false;
-let posterPeriod = 'day',
-  posterCustom = null;
-function posterRange() {
-  return posterPeriod === 'custom' ? posterCustom : bounds(posterDate, posterPeriod);
-}
-function checkPoster() {
-  const rows = collect(data, posterDate, posterDate);
-  const slices = collect(data, ...posterRange());
-  const streak = Planner.streak(data, today());
-  popup(
-    '打卡 | 保存',
-    '<div class="dateLine">' +
-      posterDate.replace('-', '年').replace('-', '月') +
-      '日</div><small>共专注' +
-      streak.days +
-      '天　连续专注' +
-      streak.count +
-      '天</small>' +
-      '<section><div class="chartTitle"><b>当日专注</b>' +
-      ib('posterDay:-1', 'left', '前一天') +
-      ib('posterDay:1', 'right', '后一天') +
-      '</div>' +
-      metrics(rows, false) +
-      '</section>' +
-      '<div class="tabs">' +
-      btn('posterView:pie', '分布图', timeline ? '' : 'chosen') +
-      btn('posterView:list', '时间轴', timeline ? 'chosen' : '') +
-      '</div>' +
-      '<section>专注时长分布　' +
-      (timeline
-        ? posterDate
-        : posterRange()
-            .filter((d, i, arr) => !i || d !== arr[0])
-            .join(' 至 ')) +
-      (timeline
-        ? rows
-            .map((r) => row(esc(r.startTime) + ' ' + esc(describe(r).name), duration(r.duration)))
-            .join('') || '<p>暂无专注记录</p>'
-        : pieChart(slices, posterPeriod, true)) +
-      '</section><small>' +
-      esc(data.active?.quote || data.quote || '红专并进，理实交融') +
-      '　　 DayStudy</small>',
-    null,
-    'posterCard' + (bright ? ' bright' : ''),
-  );
-  if (!bright) {
-    modal.querySelector('form').dataset.photo = 'poster';
-    paintPhotos(modal);
-  }
-  sweep(modal);
-  $('.posterCard .bar .icon').insertAdjacentHTML(
-    'beforebegin',
-    ib('brightness', 'sun', '切换明暗') +
-      ib('saveCard', 'download', '保存打卡') +
-      ib('posterReset', 'reset', '回到今天') +
-      ib('shareCard', 'share', '分享打卡'),
-  );
-}
 Object.assign(actions, {
   float: floatPrompt,
   allowFloat,
   rotate: () => rotateScreen(!landscape),
-  checkPoster: () => {
-    posterDate = today();
-    posterPeriod = 'day';
-    timeline = false;
-    checkPoster();
-  },
-  posterUnit: (u) => {
-    if (u !== 'custom') {
-      posterPeriod = u;
-      return checkPoster();
-    }
-    popup(
-      '自定义日期',
-      row('起始日期', '<input type="date" id="from" required value="' + posterDate + '">') +
-        row('结束日期', '<input type="date" id="to" required value="' + posterDate + '">'),
-      () => {
-        if ($('#from').value > $('#to').value) return toast('起始日期不能晚于结束日期');
-        posterCustom = [$('#from').value, $('#to').value];
-        posterPeriod = u;
-        checkPoster();
-      },
-    );
-  },
   reasonDialog,
   abandon: () => {
     if (confirm('放弃当前计时？本次专注将不记录。')) timer('reset');
@@ -628,30 +544,6 @@ Object.assign(actions, {
           (d.notes ??= {})[d.active.focusId || d.active.id] = $('#note').value;
         }),
     ),
-  posterDay: (by) => {
-    posterDate = shift(posterDate, +by);
-    checkPoster();
-  },
-  posterReset: () => {
-    posterDate = today();
-    checkPoster();
-  },
-  posterView: (type) => {
-    timeline = type === 'list';
-    checkPoster();
-  },
-  brightness: () => {
-    bright = !bright;
-    checkPoster();
-  },
-  shareCard: () => {
-    const span = timeline ? [posterDate, posterDate] : posterRange();
-    const rows = collect(data, ...span);
-    return share(
-      [...new Set(span)].join(' 至 ') + ' · 专注 ' + rows.length + ' 次，共 ' + duration(seconds(rows)),
-    );
-  },
-  saveCard: () => poster(posterDate),
 });
 
 // The top of the old card folds away, then the new bottom falls into place.

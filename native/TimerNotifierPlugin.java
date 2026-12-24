@@ -332,7 +332,59 @@ public class TimerNotifierPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void sharePoster(PluginCall call) {
+        try {
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "shared-cards");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+            java.io.File[] old = dir.listFiles();
+            if (old != null) for (java.io.File item : old) {
+                if (item.lastModified() < System.currentTimeMillis() - 86400000L) item.delete();
+            }
+            java.io.File image = java.io.File.createTempFile("DayStudy-", ".png", dir);
+            try (OutputStream out = new java.io.FileOutputStream(image)) {
+                out.write(android.util.Base64.decode(call.getString("png", ""), android.util.Base64.DEFAULT));
+            }
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(),
+                    getContext().getPackageName() + ".fileprovider", image);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(android.content.ClipData.newUri(getContext().getContentResolver(), "DayStudy", uri));
+            getActivity().startActivity(Intent.createChooser(send, "分享打卡图片"));
+            call.resolve();
+        } catch (IOException | RuntimeException e) {
+            call.reject("无法分享海报", e);
+        }
+    }
+
+    @PluginMethod
     public void savePoster(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentResolver resolver = getContext().getContentResolver();
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "DayStudy-" + System.currentTimeMillis() + ".png");
+            values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DayStudy");
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+            Uri uri = null;
+            try {
+                uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException();
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) throw new IOException();
+                    out.write(android.util.Base64.decode(call.getString("png", ""), android.util.Base64.DEFAULT));
+                }
+                values.clear();
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+                if (resolver.update(uri, values, null, null) < 1) throw new IOException();
+                call.resolve(new JSObject().put("album", true));
+                return;
+            } catch (IOException | RuntimeException e) {
+                if (uri != null) {
+                    try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) {}
+                }
+                // Some devices disable gallery access. Fall back to a user-selected file.
+            }
+        }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("image/png").putExtra(Intent.EXTRA_TITLE, "DayStudy.png");
         startActivityForResult(call, intent, "posterLocation");

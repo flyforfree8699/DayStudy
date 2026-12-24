@@ -109,3 +109,23 @@ test('backup retains existing task names, reminder and event dates', () => {
   assert.equal(clean.tasks[0].hideAfter, true);
   assert.equal(clean.events[0].created, '2026-12-23');
 });
+
+test('sleep stamps use the evening date and cannot overwrite a night already recorded', () => {
+  const db = Planner.defaults();
+  const before = new Date(2026, 11, 24, 17, 59);
+  const evening = new Date(2026, 11, 24, 18);
+  const morning = new Date(2026, 11, 25, 7, 59);
+  assert.equal(Planner.logStamp(db, 'sleep', before), false);
+  assert.equal(Planner.logStamp(db, 'sleep', evening), true);
+  assert.equal(Planner.stampDay('sleep', morning), '2026-12-24');
+  assert.equal(Planner.logStamp(db, 'sleep', morning), false);
+  assert.equal(db.checks.sleep['2026-12-24'], 1080);
+  assert.equal(Planner.sleepWindow(new Date(2026, 11, 25, 8)), false);
+  assert.equal(Planner.logStamp(db, 'wake', morning), true);
+  assert.equal(db.checks.wake['2026-12-25'], 479);
+});
+test('a midnight stamp is preserved through backup', () => {
+  const db = Planner.defaults();
+  assert.equal(Planner.logStamp(db, 'sleep', new Date(2027, 0, 1, 0, 0)), true);
+  assert.equal(Math.floor(Study.backup(db).checks.sleep['2026-12-31']), 0);
+});

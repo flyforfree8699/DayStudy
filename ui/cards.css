@@ -1,0 +1,195 @@
+dialog.stampMenu {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  overflow: visible;
+  background: #252525;
+  color: white;
+  width: max-content;
+  border-radius: 0.7rem;
+  box-shadow: 0 4px 12px #0002;
+}
+dialog.stampMenu[open] {
+  animation: fade 0.16s;
+}
+.stampMenu::backdrop {
+  background: transparent;
+}
+.stampMenu .bar {
+  display: none;
+}
+.stampMenu .body {
+  padding: 0.1rem 0;
+}
+.stampMenu button {
+  display: block;
+  width: 100%;
+  padding: 0.68rem 0.82rem;
+  font-size: 0.9rem;
+  text-align: left;
+}
+.stampMenu:before {
+  content: '';
+  position: absolute;
+  top: -0.34rem;
+  left: var(--point);
+  width: 0.75rem;
+  height: 0.75rem;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+dialog.shareSheet {
+  background: transparent;
+  color: white;
+  width: min(85vw, 49dvh, 460px);
+  box-shadow: none;
+  overflow: visible;
+  max-height: none;
+}
+.shareSheet form {
+  background: #155d99;
+  border-radius: 1.05rem;
+  box-shadow: 0 9px 23px #0004;
+}
+.shareSheet .bar {
+  position: relative;
+  background: #08112777;
+  min-height: 0;
+  height: clamp(33px, 11.8vw, 62px);
+  border-radius: 1.05rem 1.05rem 0 0;
+  padding: 0 0.4rem 0 0.65rem;
+}
+.shareSheet .bar strong {
+  font-size: clamp(11px, 3.45vw, 18px);
+  font-weight: bold;
+  white-space: nowrap;
+}
+.shareSheet .bar .icon {
+  width: 12.4%;
+  height: 100%;
+}
+.shareSheet .bar .ic {
+  width: clamp(15px, 5vw, 25px);
+  height: auto;
+  stroke-width: 2.4;
+}
+.shareSheet .body {
+  padding: 0;
+  position: relative;
+}
+.printFrame {
+  position: relative;
+  overflow: auto;
+  max-height: min(138vw, 73dvh, 745px);
+  border-radius: 0 0 1.05rem 1.05rem;
+  scrollbar-width: none;
+}
+.stampSheet .printFrame {
+  max-height: min(115vw, 61dvh, 620px);
+}
+.printSheet {
+  position: relative;
+}
+.printSheet canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.printSheet button {
+  position: absolute;
+  padding: 0;
+  background: none;
+}
+.printSheet button:active {
+  background: #ffffff24;
+  border-radius: 1rem;
+}
+.stampNow {
+  display: block;
+  margin: 0 auto;
+  background: #fffc;
+  border-radius: 2rem;
+  width: 45%;
+  font-size: 0.88rem;
+  color: #252525;
+  height: 2.4rem;
+  margin-top: 2.4rem;
+}
+.stampSheet form {
+  background: transparent;
+  box-shadow: none;
+}
+.stampSheet .bar {
+  background: #163d66;
+}
+
+.shareSheet .tipLayer {
+  z-index: 10;
+}
+.shareSheet .tipLayer > div {
+  font-size: 0.88rem;
+}
+.shareSheet .tipLayer button {
+  font-size: inherit;
+}
+@media (max-aspect-ratio: 1/3) {
+  .shareSheet .bar strong {
+    font-size: 10px;
+  }
+}
+@media (orientation: landscape) {
+  dialog.shareSheet {
+    width: min(70vw, 420px);
+    overflow: auto;
+    max-height: 94dvh;
+  }
+  .shareSheet .bar {
+    height: 42px;
+  }
+  .shareSheet .bar strong {
+    font-size: 14px;
+  }
+  .printFrame,
+  .stampSheet .printFrame {
+    max-height: 56dvh;
+  }
+  .stampNow {
+    margin-top: 1rem;
+  }
+}
+.sleepPrompt {
+  position: fixed;
+  inset: 0;
+  background: #0009;
+  display: grid;
+  place-items: center;
+  z-index: 12;
+  color: #151515;
+}
+.sleepPrompt section {
+  width: min(95vw, 480px);
+  border-radius: 1.25rem;
+  padding: 1.4rem 1.7rem 1.05rem;
+  background: white;
+  box-shadow: 0 8px 24px #0004;
+}
+.sleepPrompt strong {
+  font-size: 1.14rem;
+}
+.sleepPrompt p {
+  font-size: 1rem;
+  margin: 0.8rem 0 2.5rem;
+}
+.sleepPrompt button {
+  display: block;
+  margin-left: auto;
+  color: #1179bc;
+  font-size: 1rem;
+}
+.shareSheet:has(.sleepPrompt) {
+  animation: none;
+}
+.shareSheet .bar .contrast {
+  fill: white;
+  fill-rule: evenodd;
+}

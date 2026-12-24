@@ -97,7 +97,7 @@ function profile() {
  <div class="badges"><span>共专注${streak.days}天</span><span>连续专注${streak.count}天</span></div></div>
  <div class="blocks">${shortcuts()}
  <div>${item('backup', 'cloud', '备份 | 恢复', '本机学习数据')}</div>
- <div>${item('settings', 'clock', '专注计时核心设置', '专注时长 | 专注格言 | 休息时长') + item('appearance', 'shirt', '海报背景和外观', '待办和专注背景') + item('navigation', 'layout', '自定义底栏模块', '选择要在主界面展示的功能') + item('theme', 'palette', '主题颜色搭配', '主题色 | 专注分布图配色', '<i></i>') + item('widgets', 'layout', '桌面小组件选项', '今日专注时长与次数') + item('otherPrefs', 'settings', '其他设置', '待办归档与数据备份') + '</div><div>' + item('help', 'help', '帮助 | 常见问题') + item('calendar', 'calendar', '打卡日历', '回顾学习记录') + item('classic', 'book', '经典版与每日目标', '保留原版界面和语言设置')}</div></div>`;
+ <div>${item('settings', 'clock', '专注计时核心设置', '专注时长 | 专注格言 | 休息时长') + item('appearance', 'shirt', '海报背景和外观', '待办和专注背景') + item('navigation', 'layout', '自定义底栏模块', '选择要在主界面展示的功能') + item('theme', 'palette', '主题颜色搭配', '主题色 | 专注分布图配色', '<i></i>') + item('widgets', 'layout', '桌面小组件选项', '今日专注时长与次数') + item('otherPrefs', 'settings', '其他设置', '待办归档与数据备份') + '</div><div>' + item('help', 'help', '帮助 | 常见问题') + item('calendar', 'calendar', '打卡日历', '回顾学习记录')}</div></div>`;
 }
 function quickMenu() {
   popup(
@@ -144,17 +144,6 @@ function eventView(id) {
   paintPhotos(modal);
   modal.back = future;
 }
-function checkin() {
-  const n = new Date(),
-    time = pad(n.getHours()) + ':' + pad(n.getMinutes());
-  popup(
-    '每日打卡',
-    row('记录时间', '<input id="stamp" type="time" required value="' + time + '">') +
-      btn('stamp:wake', '起床打卡', 'wide') +
-      btn('stamp:sleep', '睡眠打卡', 'wide') +
-      btn('calendar', '打卡日历', 'wide'),
-  );
-}
 async function share(text) {
   if (NATIVE) return NATIVE.shareText({ text });
   if (navigator.share) return navigator.share({ text }).catch(() => {});
@@ -165,7 +154,7 @@ async function share(text) {
     info('分享', esc(text));
   }
 }
-async function poster(day) {
+async function poster() {
   const a = data.active;
   const canvas = document.createElement('canvas');
   canvas.width = 900;
@@ -173,10 +162,7 @@ async function poster(day) {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = data.theme || '#055ea8';
   ctx.fillRect(0, 0, 900, 1600);
-  const photo =
-    (day && (await photoStore('poster'))) ||
-    (a && (await photoStore('focus-' + a.task.id))) ||
-    (await photoStore('focus'));
+  const photo = (a && (await photoStore('focus-' + a.task.id))) || (await photoStore('focus'));
   if (photo) {
     const img = new Image();
     img.src = photo;
@@ -192,43 +178,14 @@ async function poster(day) {
   ctx.textAlign = 'center';
   ctx.font = '42px sans-serif';
   ctx.fillText(a?.quote || data.quote || '红专并进，理实交融', 450, 200, 800);
-  if (day) {
-    const span = timeline ? [day, day] : posterRange(),
-      rows = collect(data, ...span),
-      stats = Study.taskSlices(rows, describe);
-    ctx.fillText(
-      [...new Set(span)].join(' 至 ') + ' · ' + rows.length + ' 次 · ' + duration(stats.total),
-      450,
-      330,
-      800,
-    );
-    if (!timeline)
-      for (const slice of stats.slices) {
-        ctx.beginPath();
-        ctx.moveTo(450, 710);
-        ctx.arc(450, 710, 263, Math.PI * (slice.from / 50 - 0.5), Math.PI * (slice.to / 50 - 0.5));
-        ctx.fillStyle = slice.color;
-        ctx.fill();
-      }
-    ctx.fillStyle = 'white';
-    ctx.font = '32px sans-serif';
-    const lines = timeline
-      ? rows.map((r) => r.startTime + ' ' + describe(r).name + ' · ' + duration(r.duration))
-      : stats.slices.map((s) => s.name + ' · ' + duration(s.duration));
-    lines
-      .slice(0, timeline ? 18 : 6)
-      .forEach((line, i) => ctx.fillText(line, 450, (timeline ? 440 : 1070) + i * 53, 800));
-    ctx.fillText('DayStudy', 450, 1450);
-  } else {
-    ctx.beginPath();
-    ctx.arc(450, 780, 260, 0, 2 * Math.PI);
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    ctx.fillText(a.task.name, 450, 1140, 800);
-    ctx.fillText('DayStudy · ' + today(), 450, 1450);
-    ctx.font = 'bold 76px sans-serif';
-    ctx.fillText(timeText(Study.elapsed(a, Date.now()) / 1000), 450, 804, 460);
-  }
+  ctx.beginPath();
+  ctx.arc(450, 780, 260, 0, 2 * Math.PI);
+  ctx.lineWidth = 8;
+  ctx.stroke();
+  ctx.fillText(a.task.name, 450, 1140, 800);
+  ctx.fillText('DayStudy · ' + today(), 450, 1450);
+  ctx.font = 'bold 76px sans-serif';
+  ctx.fillText(timeText(Study.elapsed(a, Date.now()) / 1000), 450, 804, 460);
   const png = canvas.toDataURL();
   if (NATIVE) return NATIVE.savePoster({ png: png.split(',')[1] });
   const link = document.createElement('a');
@@ -290,7 +247,6 @@ function importData() {
 Object.assign(actions, {
   photo,
   poster,
-  checkin,
 
   eventView,
   shareDate: (id) => {
@@ -310,16 +266,6 @@ Object.assign(actions, {
       await photoStore('event-' + id, null);
       future();
     }
-  },
-  stamp: async (kind) => {
-    const [h, m] = $('#stamp').value.split(':').map(Number);
-    if (!Number.isFinite(m)) return;
-    if (
-      await save((d) => {
-        (d.checks[kind] ??= {})[today()] = Math.max(0.001, h * 60 + m);
-      })
-    )
-      toast('已打卡');
   },
   help: () =>
     info(
@@ -370,5 +316,4 @@ Object.assign(actions, {
     ),
   export: exportData,
   import: importData,
-  classic: () => (location.href = 'classic.html'),
 });

@@ -61,10 +61,10 @@ function metrics(rows, all) {
     '</div>'
   );
 }
-function pieChart(rows = pieRows(), period = unit, posterMode = false) {
+function pieChart(rows = pieRows(), period = unit) {
   const { slices, total } = Study.taskSlices(rows, describe);
   const option = Object.entries({ day: '日', week: '周', month: '月', custom: '自定义' })
-    .map(([k, v]) => btn((posterMode ? 'posterUnit:' : 'unit:') + k, v, k === period ? 'chosen' : ''))
+    .map(([k, v]) => btn('unit:' + k, v, k === period ? 'chosen' : ''))
     .join('');
   let segments = '',
     labels = '',
@@ -92,7 +92,7 @@ function pieChart(rows = pieRows(), period = unit, posterMode = false) {
     legend += `<div><i style="background:${s.color}"></i><span>${title}<small>${duration(s.duration)}</small></span>${(s.to - s.from).toFixed(1)}%</div>`;
   });
   return `<div class="tabs">${option}</div>${total ? `<svg class="pie" viewBox="0 0 360 170" role="img" aria-label="各待办专注时长"><g class="sweep">${segments}</g>${labels}</svg>` : '<div class="noPie">暂无专注记录</div>'}
- <div class="sum">总计 ${duration(total)}</div>${posterMode ? '' : btn('recordMenu', '查看专注记录', 'capsule')}<div class="legend">${legend}</div>`;
+ <div class="sum">总计 ${duration(total)}</div>${btn('recordMenu', '查看专注记录', 'capsule')}<div class="legend">${legend}</div>`;
 }
 function graph(points, labels, bars = false, clock = false) {
   const step = bars ? 270 / points.length : 270 / (points.length - 1);
@@ -308,19 +308,6 @@ Object.assign(actions, {
     updateChart('pie');
   },
   records: (range) => showRecords(range === 'range' ? pieRows() : chartRows()),
-  shareStats: (k) => {
-    const rows = k === 'total' ? chartRows() : pieRows();
-    share(
-      'DayStudy · ' +
-        rows.length +
-        ' 次专注 · ' +
-        duration(seconds(rows)) +
-        '\n' +
-        Study.taskSlices(rows, describe)
-          .slices.map((s) => s.name + ' ' + duration(s.duration))
-          .join('\n'),
-    );
-  },
   chartSettings: () =>
     popup(
       '统计图表设置',
@@ -358,7 +345,7 @@ Object.assign(actions, {
     ),
   reasonSetting: () => save((d) => (d.askReason = true)),
   calendar: () => {
-    location.href = 'classic.html#calendar';
+    actions.history();
   },
 });
 let scope = null;

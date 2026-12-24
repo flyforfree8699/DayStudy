@@ -32,7 +32,7 @@ const names = { tasks: '待办', groups: '待办集', lock: '锁机', stats: '�
 const icons = {
   tasks: 'M4 6h16M4 18h16',
   groups: 'M4 4h16M13 9h7M4 15h16M13 20h7',
-  lock: 'M7 10V8a5 5 0 1 1 10 0v2M5 10H19V21H5Z M12 14v3',
+  contrast: 'M12 2C2 13 3 21 12 22C21 21 22 13 12 2ZM12 4V21Q1 18 12 4Z',
   stats: 'M10 3A9 9 0 1 0 21 14H10Z M14 2V10H22A9 9 0 0 0 14 2Z',
   mine: 'M12 3a4 4 0 1 0 .01 0 M4 21v-3a8 6 0 0 1 16 0v3Z',
   plus: 'M3 12h18M12 3v18',
@@ -81,6 +81,9 @@ const icons = {
   phone: 'M10 3H21V21H10ZM6 6H3v5M3 15v4h3',
 };
 function icon(id) {
+  if (id === 'lock')
+    return '<svg aria-hidden="true" class="ic lock" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" fill-rule="evenodd" d="M5 9V7a7 7 0 0 1 14 0v2q3 0 3 3v9q0 3-3 3H5q-3 0-3-3v-9q0-3 3-3ZM8 9h8V7a4 4 0 1 0-8 0ZM10.7 16.8v2.5a1.3 1.3 0 0 0 2.6 0v-2.5a2.85 2.85 0 1 0-2.6 0Z"/></svg>';
+
   return `<svg aria-hidden="true" class="ic ${id}" viewBox="0 0 24 24"><path d="${icons[id]}"/></svg>`;
 }
 function btn(action, label, cls = '', aria = '') {
@@ -102,6 +105,11 @@ function toast(message) {
   if (modal.open) modal.append(box);
 }
 function closeModal() {
+  if (modal.matches('.stampMenu')) {
+    modal.style.removeProperty('left');
+    modal.style.removeProperty('top');
+    modal.style.removeProperty('--point');
+  }
   modal.oninput = null;
   modal.back = null;
   document.body.append($('#notice'));

@@ -1503,56 +1503,6 @@ output {
   color: #ea7384;
   margin-bottom: 0.55rem;
 }
-.posterCard {
-  background: color-mix(in srgb, var(--blue) 50%, #334252cc);
-  color: white;
-  font-size: 0.7rem;
-}
-.posterCard .bar,
-.posterCard section {
-  background: #00102455;
-  border-radius: 0.5rem;
-}
-.posterCard .bar {
-  padding: 0 0.6rem;
-}
-.posterCard .icon {
-  width: 2.25rem;
-  height: 2.25rem;
-}
-.posterCard strong {
-  font-size: 0.83rem;
-}
-.posterCard .metrics,
-.posterCard .tabs button {
-  color: inherit;
-}
-.posterCard .dateLine {
-  font-size: 1.47rem;
-}
-.posterCard .tabs {
-  display: flex;
-  justify-content: center;
-}
-.posterCard .tabs button {
-  max-width: 5rem;
-  border: 1px solid #ccc;
-}
-.posterCard section {
-  margin: 0.6rem 0;
-  padding: 0.65rem;
-}
-.posterCard .chosen {
-  background: #ffffff45;
-}
-.posterCard.bright {
-  background: white;
-  color: #123862;
-}
-.bright section,
-.bright .bar {
-  background: #e3edf7;
-}
 .miniPie {
   width: 8rem;
   aspect-ratio: 1;
@@ -1841,21 +1791,6 @@ nav {
 nav button {
   min-width: 4.3rem;
 }
-.posterCard:not(.bright) .pie {
-  fill: white;
-}
-.posterCard:not(.bright) .pie path {
-  stroke: white;
-}
-.posterCard:not(.bright) .legend small {
-  color: #eef;
-}
-.posterCard .legend {
-  font-size: 0.7rem;
-}
-.posterCard .body {
-  padding: 0.7rem;
-}
 .tabs {
   display: flex;
 }
@@ -1872,11 +1807,6 @@ nav button {
 .soundPicker .choices span {
   text-align: left;
 }
-.posterCard .legend,
-.posterCard .sum {
-  color: inherit;
-}
-.posterCard form,
 .eventView form,
 .homeWall {
   background-position: center;
