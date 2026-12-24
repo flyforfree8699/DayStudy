@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "test": "node --test",
-    "prepare:web": "mkdir -p www && cp index.html styles.css study.js ambience.js sw.js manifest.json www/ && cp -R icons www/"
+    "prepare:web": "mkdir -p www && cp index.html study.js ambience.js sw.js manifest.json www/ && cp -R ui icons www/"
   },
   "dependencies": {
     "@capacitor/android": "8.4.0",

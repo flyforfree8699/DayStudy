@@ -32,6 +32,14 @@ import java.nio.charset.StandardCharsets;
         @Permission(alias = "notifications", strings = {Manifest.permission.POST_NOTIFICATIONS})
 })
 public class TimerNotifierPlugin extends Plugin {
+    @PluginMethod
+    public void widget(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("requested", StudyWidget.update(getContext(), call.getString("day", ""),
+                call.getInt("seconds", 0), call.getInt("count", 0), call.getBoolean("pin", false)));
+        call.resolve(result);
+    }
+
 
     private static TimerNotifierPlugin instance;
 
@@ -50,6 +58,17 @@ public class TimerNotifierPlugin extends Plugin {
     public void load() {
         super.load();
         instance = this;
+        getActivity().getOnBackPressedDispatcher().addCallback(getActivity(),
+                new androidx.activity.OnBackPressedCallback(true) {
+                    @Override public void handleOnBackPressed() {
+                        android.webkit.WebView web = getBridge().getWebView();
+                        web.evaluateJavascript("Boolean(window.dayStudyBack?.())", handled -> {
+                            if ("true".equals(handled)) return;
+                            if (web.canGoBack()) web.goBack();
+                            else getActivity().moveTaskToBack(true);
+                        });
+                    }
+                });
         TimerForegroundService.ensureChannel(getContext());
     }
 
@@ -174,13 +193,13 @@ public class TimerNotifierPlugin extends Plugin {
 
     @PluginMethod
     public void scheduleDone(PluginCall call) {
-        Double at = call.getDouble("at", 0.0);
+        long at = call.getData().optLong("at", 0L);
         String phase = call.getString("phase");
         String soundMode = call.getString("soundMode");
         String lang = call.getString("lang");
         String title = call.getString("title");
         String body = call.getString("body");
-        long remaining = Math.max(0L, at.longValue() - System.currentTimeMillis());
+        long remaining = Math.max(0L, at - System.currentTimeMillis());
         TimerForegroundService.scheduleDoneElapsed(
                 getContext(), remaining,
                 phase == null ? "focus" : phase,
@@ -194,5 +213,312 @@ public class TimerNotifierPlugin extends Plugin {
     public void cancelDone(PluginCall call) {
         TimerForegroundService.cancelDone(getContext());
         call.resolve();
+    }
+
+    private final android.os.Handler pinHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean requestedPin;
+
+    private boolean pinned() {
+        android.app.ActivityManager manager = (android.app.ActivityManager)
+                getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
+        return manager.getLockTaskModeState() == android.app.ActivityManager.LOCK_TASK_MODE_PINNED;
+    }
+
+    private void releasePin() {
+        if (requestedPin && pinned()) {
+            getActivity().stopLockTask();
+        }
+        requestedPin = false;
+    }
+
+    @PluginMethod
+    public void pin(PluginCall call) {
+        long until = call.getData().optLong("until", 0L);
+        getActivity().runOnUiThread(() -> {
+            long duration = until - System.currentTimeMillis();
+            if (duration <= 0 || duration > 43200000L || pinned()) {
+                call.reject("屏幕固定状态或时长无效");
+                return;
+            }
+            try {
+                android.app.admin.DevicePolicyManager policy = (android.app.admin.DevicePolicyManager)
+                        getContext().getSystemService(android.content.Context.DEVICE_POLICY_SERVICE);
+                if (policy != null && policy.isLockTaskPermitted(getContext().getPackageName())) {
+                    call.reject("此设备由管理员管理");
+                    return;
+                }
+                getActivity().startLockTask();
+                requestedPin = true;
+                pinHandler.removeCallbacksAndMessages(null);
+                pinHandler.postDelayed(() -> {
+                    try { releasePin(); } catch (RuntimeException ignored) {}
+                }, duration);
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("无法固定屏幕", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void pinState(PluginCall call) {
+        call.resolve(new JSObject().put("pinned", pinned()));
+    }
+
+    @PluginMethod
+    public void unpin(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                releasePin();
+                pinHandler.removeCallbacksAndMessages(null);
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("请按系统提示解除固定", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openUsage(PluginCall call) {
+        try {
+            getActivity().startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            call.resolve();
+        } catch (RuntimeException e) {
+            call.reject("此设备没有使用情况设置", e);
+        }
+    }
+
+    @PluginMethod
+    public void usage(PluginCall call) {
+        android.app.AppOpsManager ops = (android.app.AppOpsManager)
+                getContext().getSystemService(android.content.Context.APP_OPS_SERVICE);
+        String pkg = getContext().getPackageName();
+        if (ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), pkg)
+                != android.app.AppOpsManager.MODE_ALLOWED) {
+            call.resolve(new JSObject().put("granted", false));
+            return;
+        }
+        try {
+            long start = call.getData().optLong("start", 0L);
+            long end = call.getData().optLong("end", 0L);
+            if (start <= 0 || end <= start || end - start > 26L * 3600000L) {
+                call.reject("日期无效");
+                return;
+            }
+            android.app.usage.UsageStatsManager stats = (android.app.usage.UsageStatsManager)
+                    getContext().getSystemService(android.content.Context.USAGE_STATS_SERVICE);
+            com.getcapacitor.JSArray rows = new com.getcapacitor.JSArray();
+            PackageManager pm = getContext().getPackageManager();
+            for (android.app.usage.UsageStats item : stats.queryAndAggregateUsageStats(start, end).values()) {
+                long ms = item.getTotalTimeInForeground();
+                if (ms <= 0) continue;
+                String label = item.getPackageName();
+                try { label = pm.getApplicationLabel(pm.getApplicationInfo(label, 0)).toString(); }
+                catch (PackageManager.NameNotFoundException ignored) {}
+                rows.put(new JSObject().put("label", label).put("pkg",item.getPackageName()).put("ms", ms));
+            }
+            call.resolve(new JSObject().put("granted", true).put("rows", rows));
+        } catch (RuntimeException e) {
+            call.reject("无法读取使用时长", e);
+        }
+    }
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+        getActivity().startActivity(Intent.createChooser(intent, "分享"));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void sharePoster(PluginCall call) {
+        try {
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "shared-cards");
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
+            java.io.File[] old = dir.listFiles();
+            if (old != null) for (java.io.File item : old) {
+                if (item.lastModified() < System.currentTimeMillis() - 86400000L) item.delete();
+            }
+            java.io.File image = java.io.File.createTempFile("DayStudy-", ".png", dir);
+            try (OutputStream out = new java.io.FileOutputStream(image)) {
+                out.write(android.util.Base64.decode(call.getString("png", ""), android.util.Base64.DEFAULT));
+            }
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(),
+                    getContext().getPackageName() + ".fileprovider", image);
+            Intent send = new Intent(Intent.ACTION_SEND).setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(android.content.ClipData.newUri(getContext().getContentResolver(), "DayStudy", uri));
+            getActivity().startActivity(Intent.createChooser(send, "分享打卡图片"));
+            call.resolve();
+        } catch (IOException | RuntimeException e) {
+            call.reject("无法分享海报", e);
+        }
+    }
+
+    @PluginMethod
+    public void savePoster(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentResolver resolver = getContext().getContentResolver();
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "DayStudy-" + System.currentTimeMillis() + ".png");
+            values.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+            values.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DayStudy");
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 1);
+            Uri uri = null;
+            try {
+                uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException();
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) throw new IOException();
+                    out.write(android.util.Base64.decode(call.getString("png", ""), android.util.Base64.DEFAULT));
+                }
+                values.clear();
+                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0);
+                if (resolver.update(uri, values, null, null) < 1) throw new IOException();
+                call.resolve(new JSObject().put("album", true));
+                return;
+            } catch (IOException | RuntimeException e) {
+                if (uri != null) {
+                    try { resolver.delete(uri, null, null); } catch (RuntimeException ignored) {}
+                }
+                // Some devices disable gallery access. Fall back to a user-selected file.
+            }
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/png").putExtra(Intent.EXTRA_TITLE, "DayStudy.png");
+        startActivityForResult(call, intent, "posterLocation");
+    }
+
+    @ActivityCallback
+    private void posterLocation(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent intent = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || intent == null || intent.getData() == null) {
+            call.resolve();
+            return;
+        }
+        try (OutputStream stream = getContext().getContentResolver().openOutputStream(intent.getData(), "wt")) {
+            if (stream == null) throw new IOException();
+            stream.write(android.util.Base64.decode(call.getString("png", ""), android.util.Base64.DEFAULT));
+            call.resolve();
+        } catch (IOException | RuntimeException e) {
+            call.reject("无法保存海报", e);
+        }
+    }
+
+    @PluginMethod
+    public void overlayAccess(PluginCall call) {
+        call.resolve(new JSObject().put("granted", Settings.canDrawOverlays(getContext())));
+    }
+
+    @PluginMethod
+    public void openOverlay(PluginCall call) {
+        try {
+            Intent settings = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getContext().getPackageName()));
+            getActivity().startActivity(settings);
+            call.resolve();
+        } catch (RuntimeException e) {
+            call.reject("无法打开悬浮窗设置", e);
+        }
+    }
+
+    @PluginMethod
+    public void rotate(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                getActivity().setRequestedOrientation(call.getBoolean("landscape", false)
+                        ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("无法旋转屏幕", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void keepAwake(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            int flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+            if (call.getBoolean("enable", false)) getActivity().getWindow().addFlags(flag);
+            else getActivity().getWindow().clearFlags(flag);
+            call.resolve();
+        });
+    }
+
+    private final StudyRoom room = new StudyRoom();
+
+    @PluginMethod
+    public void studyRoom(PluginCall call) {
+        room.worker.execute(() -> {
+            try {
+                call.resolve(new JSObject(room.run(getContext(),call.getData()).toString()));
+            } catch (Exception error) {
+                call.reject(error.getMessage());
+            }
+        });
+    }
+
+    @Override protected void handleOnDestroy() {
+        room.worker.execute(room::close);
+        room.worker.shutdown();
+        instance=null;
+        super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void quietAccess(PluginCall call){
+        if(Build.VERSION.SDK_INT<29){call.reject("勿扰模式需要 Android 10 及以上");return;}
+        boolean ok=getContext().getSystemService(android.app.NotificationManager.class).isNotificationPolicyAccessGranted();
+        try{
+            if(!ok&&call.getBoolean("open",false))
+                getActivity().startActivity(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            call.resolve(new JSObject().put("granted",ok));
+        }catch(RuntimeException e){call.reject("请在系统设置中打开勿扰权限");}
+    }
+
+    @PluginMethod
+    public void guard(PluginCall call){
+        long until=call.getData().optLong("until",0);
+        getActivity().runOnUiThread(()->{
+            if(Build.VERSION.SDK_INT>=27)getActivity().setShowWhenLocked(call.getBoolean("show",false));
+            try{
+                QuietSession.set(getContext(),until);
+                call.resolve();
+            }catch(RuntimeException e){call.reject("无法切换勿扰规则");}
+        });
+    }
+
+    @PluginMethod
+    public void leftApps(PluginCall call){
+        long end=System.currentTimeMillis(),start=call.getData().optLong("start",end);
+        com.getcapacitor.JSArray names=new com.getcapacitor.JSArray();
+        android.app.usage.UsageStatsManager manager=getContext().getSystemService(android.app.usage.UsageStatsManager.class);
+        try{
+            android.app.usage.UsageEvents events=manager.queryEvents(Math.max(start-350,end-86400000L),end);
+            android.app.usage.UsageEvents.Event event=new android.app.usage.UsageEvents.Event();
+            java.util.Set<String> unique=new java.util.HashSet<>();
+            while(events!=null&&events.hasNextEvent()){
+                events.getNextEvent(event);
+                String pkg=event.getPackageName();
+                if(event.getEventType()==1&&pkg!=null&&!pkg.equals(getContext().getPackageName())&&unique.add(pkg))names.put(pkg);
+            }
+        }catch(RuntimeException ignored){}
+        call.resolve(new JSObject().put("packages",names));
+    }
+
+    @PluginMethod
+    public void remind(PluginCall call){
+        try{
+            android.app.NotificationManager nm=getContext().getSystemService(android.app.NotificationManager.class);
+            if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new android.app.NotificationChannel("study_remind","待办提醒",android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            android.app.PendingIntent open=android.app.PendingIntent.getActivity(getContext(),9,new Intent(getContext(),MainActivity.class),android.app.PendingIntent.FLAG_IMMUTABLE);
+            nm.notify(404,new androidx.core.app.NotificationCompat.Builder(getContext(),"study_remind")
+                .setSmallIcon(R.drawable.ic_notification).setContentTitle("待办提醒")
+                .setContentText(call.getString("text","")).setContentIntent(open).setAutoCancel(true).build());
+            call.resolve();
+        }catch(RuntimeException e){call.reject("请开启通知权限");}
     }
 }
