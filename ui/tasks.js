@@ -124,8 +124,11 @@ function taskCard(t, rows, g) {
       ? ib('move:' + i + ':-1', 'up', '上移') + ib('move:' + i + ':1', 'down', '下移')
       : btn(
           start,
-          '<span>' + active + '</span>' + (detail ? '<small>' + detail + '</small>' : ''),
-          'begin' + (detail ? '' : ' clean'),
+          '<span>' + active + '</span>' +
+            '<small class="taskDetail"' + (detail ? '' : ' aria-hidden="true"') + '>' +
+            (detail ? esc(detail) : '&nbsp;') +
+            '</small>',
+          'begin',
         )) +
     '</article>'
   );

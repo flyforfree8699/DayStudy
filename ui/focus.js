@@ -3,8 +3,8 @@ let owner,
   player,
   audio,
   settling = false,
-  mode = 'off',
-  volume = 30;
+  mode = data.defaultSound || 'off',
+  volume = data.soundLevel ?? 30;
 function stopAudio() {
   player?.stop();
   owner = null;
@@ -42,7 +42,7 @@ async function notifyTimer(request) {
       mode: a.task.timerMode,
       phase: a.phase,
       lang: 'zh',
-      stateLabel: Study.isBreak(a.phase) ? '休息中' : '进行中',
+      stateLabel: Study.isBreak(a.phase) ? '休息中' : '专注中',
       strict: !!data.noPause && !Study.isBreak(a.phase),
       pauseLabel: '暂停',
       resumeLabel: '继续',
@@ -315,6 +315,15 @@ Object.assign(actions, {
       mode = selected('audio');
       volume = +$('#volume').value;
       playAudio();
+    };
+    $('#modal form').onchange = () => {
+      const defaultSound = selected('audio');
+      const soundLevel = +$('#volume').value;
+      return change((d) => {
+        d.defaultSound = defaultSound;
+        d.soundLevel = soundLevel;
+        return true;
+      });
     };
   },
 });

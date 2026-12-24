@@ -215,7 +215,8 @@ public class TimerForegroundService extends Service {
                     long elapsed = SystemClock.elapsedRealtime() - cfgStartElapsed;
                     if ("countup".equals(c.mode)) {
                         c.elapsedMs = cfgElapsedMs + elapsed;
-                        c.contentText = ("en".equals(c.lang) ? "Elapsed " : "已计时 ") + fmtClock(c.elapsedMs);
+                        c.contentText = c.stateLabel + " · "
+                                + ("en".equals(c.lang) ? "Elapsed " : "已计时 ") + fmtClock(c.elapsedMs);
                     } else {
                         long remaining = Math.max(0, cfgTotalMs - elapsed);
                         if (remaining == 0L) {
@@ -224,7 +225,8 @@ public class TimerForegroundService extends Service {
                             return;
                         }
                         c.remainingMs = remaining;
-                        c.contentText = ("en".equals(c.lang) ? "Remaining " : "剩余 ") + fmtClock(remaining);
+                        c.contentText = c.stateLabel + " · "
+                                + ("en".equals(c.lang) ? "Remaining " : "剩余 ") + fmtClock(remaining);
                     }
                     if (c.overlay && overlay != null) overlay.show(fmtClock(
                             "countup".equals(c.mode) ? c.elapsedMs : c.remainingMs));
