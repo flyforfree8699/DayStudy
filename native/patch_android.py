@@ -57,6 +57,16 @@ for short_name in PERMISSIONS:
     if not any(node.get(ANDROID + "name") == name for node in root_element.findall("uses-permission")):
         ET.SubElement(root_element, "uses-permission", {ANDROID + "name": name})
 
+# Android 11+: resolve labels and icons of launcher apps without QUERY_ALL_PACKAGES.
+queries = root_element.find("queries")
+if queries is None:
+    queries = ET.SubElement(root_element, "queries")
+if not any(category.get(ANDROID + "name") == "android.intent.category.LAUNCHER"
+           for category in queries.findall("intent/category")):
+    launcher = ET.SubElement(queries, "intent")
+    ET.SubElement(launcher, "action", {ANDROID + "name": "android.intent.action.MAIN"})
+    ET.SubElement(launcher, "category", {ANDROID + "name": "android.intent.category.LAUNCHER"})
+
 for tag, name in (("service", ".TimerForegroundService"), ("receiver", ".TimerSoundReceiver"), ("receiver", ".QuietSession")):
     node = next((node for node in app.findall(tag) if node.get(ANDROID + "name") == name), None)
     if node is None:

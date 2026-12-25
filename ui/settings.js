@@ -84,7 +84,7 @@ function whitelist(task) {
   modal.back = task ? () => detail() : strictPanel;
   const box = $('#appsList');
   if (NATIVE)
-    NATIVE.usage({ start: Date.now() - 86400000, end: Date.now() })
+    NATIVE.usage({ start: Date.now() - 86400000, end: Date.now(), icons: false })
       .then((res) => {
         if (!res.granted || !box.isConnected) return;
         box.innerHTML = res.rows
@@ -117,7 +117,7 @@ function settings(lock = false, scroll = 0) {
     itemLine('quotePrefs', 'book', '自定义番茄格言', '格言将会展示在计时或锁机页面上方');
   const focus =
     switchLine('showLocked', 'lock', '锁屏番茄钟', '番茄钟开始后在锁屏界面显示') +
-    itemLine('numberPref:pauseMinutes', 'pause', '自定义暂停上限时间', '', data.pauseMinutes + ' 分钟') +
+    itemLine('numberPref:pauseMinutes', 'pause', '自定义暂停上限时间', '到达上限后自动继续计时', data.pauseMinutes + ' 分钟') +
     itemLine(
       'numberPref:exitLimit',
       'arrow',
@@ -462,8 +462,8 @@ function guardState() {
   if (data.quiet) {
     if (studying)
       until =
-        a.pauseDeadline ||
-        Date.now() + (a.durationMs ? Math.max(0, a.durationMs - Study.elapsed(a, Date.now())) : 43200000);
+        (a.pauseDeadline || Date.now()) +
+        (a.durationMs ? Math.max(0, a.durationMs - Study.elapsed(a, Date.now())) : 43200000);
     if (data.lock && !data.lock.rest) until = Math.max(until, data.lock.end);
   }
   NATIVE.guard({ show: !!(studying && data.showLocked), until }).catch(() => toast('请检查系统勿扰权限'));

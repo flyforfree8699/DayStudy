@@ -77,9 +77,10 @@ const Study = (() => {
         const key = early? localDate(new Date(date.getFullYear(),date.getMonth(),date.getDate()-1)):localDate(date);
         const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + (early?0:1),data.midnight?4:0).getTime();
         const next = Math.min(end, midnight > cursor ? midnight : end);
-        const day = days.get(key) || {ms: 0, first: cursor, last: next};
+        const day = days.get(key) || {ms: 0, first: cursor, last: next, segments: []};
         day.ms += next - cursor;
         day.last = next;
+        day.segments.push([cursor, next]);
         days.set(key, day);
         cursor = next;
       }
@@ -98,7 +99,7 @@ const Study = (() => {
       if (sessions.some(session => session.id === id)) continue;
       sessions.push({id, taskId: active.task.id, name: active.task.name, color: color(active.task.color),
         phase: active.phase, duration, startTime: pad(start.getHours()) + ':' + pad(start.getMinutes()),
-        startedAt: day.first, endedAt: day.last});
+        startedAt: day.first, endedAt: day.last, segments: day.segments});
     }
     return total;
   }
@@ -119,12 +120,16 @@ const Study = (() => {
   function transition(draft, action, {expectedId, taskId, now, id}){
     const active = draft.active;
     if((active?.id || null) !== expectedId) return;
-    if(active?.runningSince===null && active.pauseDeadline && now>=active.pauseDeadline){
-      return {...finishTimer(draft,active,now,false),timeout:true};
+    const autoResumed = active?.runningSince === null && active.pauseDeadline && now >= active.pauseDeadline;
+    if(autoResumed){
+      // A suspended page may wake long after the deadline. Only the pause itself is excluded.
+      active.runningSince = active.updatedAt = active.pauseDeadline;
+      delete active.pauseDeadline;
     }
     if(active?.runningSince != null && active.durationMs && elapsed(active, now) >= active.durationMs){
       return finishTimer(draft, active, now, true);
     }
+    if(autoResumed && (action === 'tick' || action === 'start')) return {action: 'start', autoResumed: true};
     if(action === 'tick') return;
     if(action === 'start'){
       if(active){
@@ -205,6 +210,20 @@ const Study = (() => {
         if (Number.isSafeInteger(row.startedAt) && Number.isSafeInteger(row.endedAt) && row.endedAt >= row.startedAt) {
           session.startedAt = row.startedAt;
           session.endedAt = row.endedAt;
+        }
+        if (row.segments !== undefined) {
+          requireValue(Array.isArray(row.segments) && row.segments.length > 0);
+          let previous = -Infinity, ms = 0;
+          session.segments = row.segments.map((pair) => {
+            requireValue(Array.isArray(pair) && pair.length === 2 && pair.every((time) =>
+              Number.isSafeInteger(time) && Math.abs(time) <= 8.64e15));
+            const [start, end] = pair;
+            requireValue(start >= previous && end > start);
+            previous = end;
+            ms += end - start;
+            return [start, end];
+          });
+          requireValue(Math.abs(ms / 1000 - row.duration) < 1);
         }
         return session;
       })];

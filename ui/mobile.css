@@ -995,6 +995,54 @@ main > .capsule {
   padding: 0.6rem;
   text-align: center;
 }
+.usageBars {
+  margin: .9rem 3.15rem 0 .3rem;
+  color: #404040;
+}
+.usageBars.longUsage { margin-right: 4.5rem; }
+.usageAxis {
+  position: relative;
+  height: .84rem;
+}
+.usageAxis span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.usageRow {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 1.04rem;
+  gap: .08rem;
+  white-space: nowrap;
+  font-size: .43rem;
+}
+.usageRow i {
+  flex: none;
+  height: .72rem;
+  border-radius: 1rem;
+  transform-origin: left;
+  animation: usageGrow .45s ease-out;
+}
+@keyframes usageGrow {
+  from { transform: scaleX(0); }
+}
+.usageRow :is(img,b) {
+  flex: none;
+  width: .56rem;
+  height: .56rem;
+  border-radius: .12rem;
+  background: #eef3f8;
+}
+.usageHint, .usageBody .sum {
+  color: #777;
+  font-weight: 600;
+  line-height: 1.04rem;
+}
+.usageHint { text-align: right; pointer-events: none; }
+.usageHint.inlineHint { margin-top: -1.04rem; }
+.usageBody .sum { margin-top: .4rem; }
+.usageTrend { text-align: center; font-size: .75rem; }
 .plots {
   touch-action: pan-y;
   margin-top: 0.9rem;

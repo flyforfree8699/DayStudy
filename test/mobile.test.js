@@ -39,17 +39,51 @@ test('record threshold applies once before crossing midnight or saving', () => {
   send('start', 10000);
   assert.equal(send('stop', 15000).recorded, 5);
 });
-test('late resume cannot add idle time after the pause deadline', () => {
+test('pause automatically resumes at its deadline without recording or changing sessions', () => {
   const { db, send } = simulate();
+  const session = db.active;
   send('pause', 12000);
   assert.equal(send('tick', 191999), undefined);
-  const result = send('start', 192000);
-  assert.equal(result.timeout, true);
-  assert.equal(result.recorded, 12);
-  assert.equal(db.active, null);
+  assert.deepEqual(send('tick', 192000), { action: 'start', autoResumed: true });
+  assert.equal(db.active, session);
+  assert.equal(session.runningSince, session.startedAt + 192000);
+  assert.equal(session.updatedAt, session.runningSince);
+  assert.equal(session.pauseDeadline, undefined);
   assert.equal(db.nextBreak, null);
   assert.equal(send('tick', 300000), undefined);
-  assert.equal(Planner.collect(db).length, 1);
+  assert.equal(Planner.collect(db).length, 0);
+  assert.equal(send('stop', 300000).recorded, 120);
+  const t = session.startedAt;
+  assert.deepEqual(Planner.collect(db)[0].segments, [[t, t + 12000], [t + 192000, t + 300000]]);
+});
+test('late wake-up caps resumed focus at its natural end and completes only once', () => {
+  const { db, send } = simulate();
+  const start = db.active.startedAt;
+  send('pause', 3000);
+  const result = send('tick', 3600000);
+  assert.equal(result.natural, true);
+  assert.equal(result.recorded, 2700);
+  assert.equal(Planner.collect(db)[0].endedAt, start + 2880000);
+  assert.equal(send('tick', 3600001), undefined);
+  assert.equal(db.pomodoros[db.tasks[0].id], 1);
+  assert.equal(db.nextBreak.phase, 'shortBreak');
+  send('start', 3600100);
+  send('pause', 3610100);
+  assert.equal(send('tick', 3810100).autoResumed, true);
+  assert.equal(send('tick', 4080100).recorded, 0);
+  assert.equal(Planner.seconds(Planner.collect(db)), 2700);
+});
+test('count-up accepts delayed notification actions and excludes each pause exactly once', () => {
+  const { db, send } = simulate();
+  send('reset', 1);
+  db.tasks[0].timerMode = 'countup';
+  db.pauseMinutes = 1;
+  send('start', 1000);
+  send('pause', 2000);
+  assert.equal(send('start', 72000).autoResumed, true);
+  assert.equal(send('pause', 73000).action, 'pause');
+  assert.equal(send('stop', 136000).recorded, 15);
+  assert.equal(Planner.collect(db)[0].segments.length, 3);
 });
 test('resuming clears timeout and early completion gives one break', () => {
   const { db, send } = simulate();
@@ -69,6 +103,34 @@ test('calendar, hourly distribution and overnight schedules use local time', () 
   const item = { start: '22:00', end: '03:30', enabled: true };
   assert.equal(Planner.scheduleEnd(item, new Date(2026, 11, 23, 23)), +new Date(2026, 11, 24, 3, 30));
   assert.equal(Planner.scheduleEnd(item, new Date(2026, 11, 24, 3, 30)), 0);
+});
+test('hourly distribution uses saved focus segments instead of filling pause gaps', () => {
+  const base = new Date(2026, 11, 24, 19, 50).getTime();
+  assert.deepEqual(
+    Planner.hourly([{duration: 120, startTime: '19:50', segments: [
+      [base, base + 10 * 60000],
+      [base + 60 * 60000, base + 80 * 60000],
+    ]}]).map(Math.round).slice(19, 22),
+    [600, 600, 600],
+  );
+  assert.deepEqual(
+    Planner.hourly([{duration: 600, startTime: '23:55', segments: [
+      [new Date(2026, 11, 24, 23, 55).getTime(), new Date(2026, 11, 25, 0, 5).getTime()],
+    ]}]).map(Math.round).slice(23).concat(Planner.hourly([{duration: 600, startTime: '23:55', segments: [
+      [new Date(2026, 11, 24, 23, 55).getTime(), new Date(2026, 11, 25, 0, 5).getTime()],
+    ]}]).map(Math.round).slice(0, 1)),
+    [300, 300],
+  );
+});
+test('plot helpers format durations and normalize overnight check-ins', () => {
+  assert.equal(Planner.plotDuration(59), '59分钟');
+  assert.equal(Planner.plotDuration(60), '1小时');
+  assert.equal(Planner.plotDuration(65), '1小时5分钟');
+  assert.equal(Planner.plotDuration(213), '3小时33分钟');
+  assert.equal(Planner.checkMinutes(0.001, true), 1440);
+  assert.equal(Planner.checkMinutes(19 * 60 + 11, true), 1151);
+  assert.equal(Planner.checkMinutes(19, true), 1440 + 19);
+  assert.equal(Planner.clockLabel((23 * 60 + 45)), '23:45');
 });
 test('backup merge preserves groups and keeps imported schedules disabled', () => {
   const source = fixture();

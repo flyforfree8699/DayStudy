@@ -2,15 +2,24 @@ package com.study.pomodoro;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AppOpsManager;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
 import androidx.core.content.ContextCompat;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -21,9 +30,14 @@ import com.getcapacitor.annotation.PermissionCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * JS <-> 原生通知桥：网页里的计时逻辑通过这个插件控制前台服务和准点闹钟。
@@ -281,46 +295,101 @@ public class TimerNotifierPlugin extends Plugin {
     @PluginMethod
     public void openUsage(PluginCall call) {
         try {
-            getActivity().startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            Intent intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    getActivity().startActivity(intent.setData(Uri.parse("package:" + getContext().getPackageName())));
+                    call.resolve();
+                    return;
+                } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                    intent.setData(null);
+                }
+            }
+            getActivity().startActivity(intent);
             call.resolve();
         } catch (RuntimeException e) {
             call.reject("此设备没有使用情况设置", e);
         }
     }
 
+    private boolean canReadUsage() {
+        AppOpsManager ops = getContext().getSystemService(AppOpsManager.class);
+        if (ops == null) return false;
+        int mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+                android.os.Process.myUid(), getContext().getPackageName());
+        return mode == AppOpsManager.MODE_ALLOWED || (mode == AppOpsManager.MODE_DEFAULT
+                && getContext().checkSelfPermission(Manifest.permission.PACKAGE_USAGE_STATS)
+                == PackageManager.PERMISSION_GRANTED);
+    }
+
+    @PluginMethod
+    public void usageAccess(PluginCall call) {
+        call.resolve(new JSObject().put("granted", canReadUsage()));
+    }
+
+    private static String usageIcon(Drawable icon) {
+        Bitmap bitmap = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+        try {
+            icon.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+            icon.draw(new Canvas(bitmap));
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) return "";
+            return "data:image/png;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private JSArray usageRows(long start, long end, boolean icons) {
+        JSArray rows = new JSArray();
+        if (end <= start) return rows;
+        UsageStatsManager stats = getContext().getSystemService(UsageStatsManager.class);
+        // Aggregate buckets can include adjacent days. Seed running activities from the
+        // previous day, then clip to the requested local midnight boundaries instead.
+        UsageEvents events = stats.queryEvents(Math.max(0L, start - 86400000L), end);
+        if (events == null) throw new IllegalStateException("使用情况暂不可用");
+        ForegroundUsage usage = new ForegroundUsage(start, end);
+        UsageEvents.Event event = new UsageEvents.Event();
+        while (events.getNextEvent(event)) {
+            usage.accept(event.getEventType(), event.getTimeStamp(), event.getPackageName(), event.getClassName());
+        }
+        ArrayList<Map.Entry<String, Long>> sorted = new ArrayList<>(usage.finish().entrySet());
+        sorted.sort(Map.Entry.<String, Long>comparingByValue().reversed());
+        PackageManager pm = getContext().getPackageManager();
+        for (Map.Entry<String, Long> item : sorted) {
+            String pkg = item.getKey(), label = pkg, icon = "";
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                label = info.loadLabel(pm).toString();
+                if (icons && rows.length() < 10) icon = usageIcon(info.loadIcon(pm));
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                // Uninstalled/hidden packages and invalid icons must not discard usage.
+            }
+            rows.put(new JSObject().put("label", label).put("pkg", pkg).put("ms", item.getValue()).put("icon", icon));
+        }
+        return rows;
+    }
+
+    private final ExecutorService usageWorker = Executors.newSingleThreadExecutor();
+
     @PluginMethod
     public void usage(PluginCall call) {
-        android.app.AppOpsManager ops = (android.app.AppOpsManager)
-                getContext().getSystemService(android.content.Context.APP_OPS_SERVICE);
-        String pkg = getContext().getPackageName();
-        if (ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), pkg)
-                != android.app.AppOpsManager.MODE_ALLOWED) {
-            call.resolve(new JSObject().put("granted", false));
+        long start = call.getData().optLong("start", 0L);
+        long end = call.getData().optLong("end", 0L);
+        if (start <= 0 || end <= start || end - start > 26L * 3600000L) {
+            call.reject("日期无效");
             return;
         }
-        try {
-            long start = call.getData().optLong("start", 0L);
-            long end = call.getData().optLong("end", 0L);
-            if (start <= 0 || end <= start || end - start > 26L * 3600000L) {
-                call.reject("日期无效");
-                return;
+        usageWorker.execute(() -> {
+            try {
+                boolean granted = canReadUsage();
+                JSArray rows = granted ? usageRows(start, Math.min(end, System.currentTimeMillis()),
+                        call.getBoolean("icons", true)) : new JSArray();
+                call.resolve(new JSObject().put("granted", granted).put("rows", rows));
+            } catch (RuntimeException e) {
+                call.reject("无法读取使用时长", e);
             }
-            android.app.usage.UsageStatsManager stats = (android.app.usage.UsageStatsManager)
-                    getContext().getSystemService(android.content.Context.USAGE_STATS_SERVICE);
-            com.getcapacitor.JSArray rows = new com.getcapacitor.JSArray();
-            PackageManager pm = getContext().getPackageManager();
-            for (android.app.usage.UsageStats item : stats.queryAndAggregateUsageStats(start, end).values()) {
-                long ms = item.getTotalTimeInForeground();
-                if (ms <= 0) continue;
-                String label = item.getPackageName();
-                try { label = pm.getApplicationLabel(pm.getApplicationInfo(label, 0)).toString(); }
-                catch (PackageManager.NameNotFoundException ignored) {}
-                rows.put(new JSObject().put("label", label).put("pkg",item.getPackageName()).put("ms", ms));
-            }
-            call.resolve(new JSObject().put("granted", true).put("rows", rows));
-        } catch (RuntimeException e) {
-            call.reject("无法读取使用时长", e);
-        }
+        });
     }
 
     @PluginMethod
@@ -462,6 +531,7 @@ public class TimerNotifierPlugin extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
+        usageWorker.shutdownNow();
         room.worker.execute(room::close);
         room.worker.shutdown();
         instance=null;

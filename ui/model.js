@@ -32,6 +32,31 @@ const Planner = (() => {
   function hourly(rows) {
     const values = Array(24).fill(0);
     for (const r of rows) {
+      if (r.segments?.length) {
+        for (const [start, end] of r.segments) {
+          for (let cursor = start; cursor < end;) {
+            const local = new Date(cursor);
+            const offset = local.getTimezoneOffset();
+            let next = Math.min(end, cursor + 3600000 -
+              (local.getMinutes() * 60000 + local.getSeconds() * 1000 + local.getMilliseconds()));
+            // A timezone offset may change before the next nominal hour (e.g. a half-hour DST shift).
+            if (new Date(next - 1).getTimezoneOffset() !== offset) {
+              let lo = cursor, hi = next - 1;
+              while (hi - lo > 1) {
+                const mid = lo + Math.floor((hi - lo) / 2);
+                if (new Date(mid).getTimezoneOffset() === offset) lo = mid;
+                else hi = mid;
+              }
+              next = hi;
+            }
+            values[local.getHours()] += (next - cursor) / 1000;
+            cursor = next;
+          }
+        }
+        continue;
+      }
+      // Legacy records have no pause boundaries. Keep the previous approximation.
+      if (!/^([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(r.startTime)) continue;
       const [h, m, s = 0] = r.startTime.split(':').map(Number);
       let offset = h * 3600 + m * 60 + s,
         left = Math.min(r.duration, 86400 - offset);
@@ -44,6 +69,30 @@ const Planner = (() => {
       }
     }
     return values;
+  }
+  function plotScale(points, clock = false) {
+    const valid = points.filter(Number.isFinite);
+    const min = clock && valid.length ? Math.max(0, Math.floor(Math.min(...valid)) - 2) : 0;
+    const peak = Math.max(min, ...valid);
+    const roundTo = !clock && peak > 50 ? 10 : 1;
+    // Keep six original tick positions, with a little room above the tallest value.
+    const tick = Math.max(1, Math.ceil(((peak - min) * 1.05) / (5 * roundTo)) * roundTo);
+    return { min, tick };
+  }
+  function plotDuration(minutes) {
+    const total = Math.floor(minutes);
+    if (total < 60) return total + '分钟';
+    const remainder = total % 60;
+    return Math.floor(total / 60) + '小时' + (remainder ? remainder + '分钟' : '');
+  }
+  function checkMinutes(value, sleep) {
+    if (!Number.isFinite(value) || value <= 0 || value >= 1440) return null;
+    const minute = Math.floor(value);
+    return sleep && minute < 480 ? minute + 1440 : minute;
+  }
+  function clockLabel(minutes) {
+    const n = Math.round(minutes) % 1440;
+    return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
   }
   function streak(db, day) {
     const days = Object.keys(db.sessions)
@@ -110,6 +159,10 @@ const Planner = (() => {
     collect,
     seconds,
     hourly,
+    plotScale,
+    plotDuration,
+    checkMinutes,
+    clockLabel,
     streak,
     scheduleEnd,
     stampDay,

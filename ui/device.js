@@ -119,29 +119,80 @@ function schedule(id) {
     },
   );
 }
-async function usage() {
-  if (!NATIVE) return info('App 前台运行时间', '此功能需要 Android 的使用情况访问权限。');
-  const day = chartDate('usage');
-  const result = await NATIVE.usage({
+function usageDay(day, icons = true) {
+  return NATIVE.usage({
     start: +new Date(day + 'T00:00:00'),
     end: +new Date(shift(day, 1) + 'T00:00:00'),
+    icons,
   });
-  if (!result.granted) {
-    popup(
-      '使用情况访问权限',
-      '仅在你点击查看时，读取并在本机显示当天各应用前台时长，不保存、不上传。授权后返回再点击查看。' +
-        btn('authorizeUsage', '前往系统设置', 'primary'),
-    );
-    return;
+}
+const usageColors = ['#a7d6ec','#66bfeb','#dfdbd2','#e9e7fc','#9786ef','#fbdcae','#89b5bb','#d3f7f6','#93d3d4','#fa8fa1'];
+function usageRanking(rows) {
+  const top = rows.filter((r) => r.ms > 0).sort((a, b) => b.ms - a.ms).slice(0, 10);
+  if (!top.length) return '<div class="placeholder">当天暂无前台运行记录</div>';
+  const max = top[0].ms / 60000;
+  const base = 10 ** Math.floor(Math.log10(Math.max(1, max / 3)));
+  const step = [1, 2, 5, 10].map((v) => v * base).find((v) => max / v <= 4.5);
+  let axis = '';
+  for (let i = 0; i <= Math.floor(max / step); i++)
+    axis += `<span style="left:${100 * i * step / max}%">${+((i * step).toPrecision(3))}</span>`;
+  const bars = top.map((r, i) => {
+    const icon = r.icon ? `<img src="${esc(r.icon)}" alt="">` : `<b>${esc(Array.from(r.label || r.pkg)[0])}</b>`;
+    const time = r.ms < 1000 ? '不足1秒' : duration(Math.floor(r.ms / 1000));
+    return btn('usageWeek:' + r.pkg,
+      `<i style="width:${100 * r.ms / top[0].ms}%;background:${usageColors[i]}"></i>${icon}${time}`,
+      'usageRow', `${r.label}，${time}，查看一周趋势`);
+  }).join('');
+  return `<div class="usageBars${max >= 60 ? ' longUsage' : ''}"><div class="usageAxis">${axis}</div>${bars}</div>` +
+    `<div class="usageHint${top[top.length - 1].ms / top[0].ms < .35 ? ' inlineHint' : ''}">点击单个App可查看一周趋势图</div>` +
+    '<div class="sum">*根据手机系统日志推算，非精确数据仅供参考</div>';
+}
+let usageRequest = 0;
+async function loadUsage() {
+  const box = $('#chart-usage .usageBody');
+  if (!box) return;
+  const request = ++usageRequest;
+  try {
+    const result = NATIVE && data.usageStatsEnabled ? await usageDay(chartDate('usage')) : null;
+    if (!box.isConnected || request !== usageRequest) return;
+    box.innerHTML = result?.granted ? usageRanking(result.rows) : btn('usage', '点击配置权限来查看App使用情况', 'placeholder');
+  } catch {
+    if (request === usageRequest) box.innerHTML = btn('retryUsage', '读取失败，点击重试', 'placeholder');
   }
-  popup(
-    '前台运行时间 · ' + day,
-    result.rows
-      .sort((a, b) => b.ms - a.ms)
-      .slice(0, 30)
-      .map((r) => row(esc(r.label), duration(Math.floor(r.ms / 1000))))
-      .join('') || '暂无记录',
-  );
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) loadUsage();
+});
+async function usageWeek(pkg) {
+  const end = chartDate('usage');
+  const days = Array.from({ length: 7 }, (_, i) => shift(end, i - 6));
+  popup('一周前台运行时间', '<div class="usageTrend">正在读取…</div>');
+  const box = $('.usageTrend');
+  try {
+    const minutes = [];
+    let name = pkg;
+    for (const day of days) {
+      if (!box.isConnected || !modal.open) return;
+      const result = await usageDay(day, false);
+      if (!box.isConnected || !modal.open) return;
+      if (!result.granted) return usage();
+      const record = result.rows.find((r) => r.pkg === pkg);
+      if (record) name = record.label;
+      minutes.push((record?.ms || 0) / 60000);
+    }
+    box.innerHTML = `<b>${esc(name)}</b><p>${days[0]} 至 ${end}</p>` +
+      graph(minutes, days.map((d) => d.slice(5)), true) +
+      `<div class="sum">合计 ${duration(Math.floor(minutes.reduce((a, b) => a + b, 0) * 60))}</div>` +
+      '<p>单位：分钟。无系统记录的日期按 0 显示。</p>';
+  } catch {
+    box.textContent = '读取失败，请稍后重试';
+  }
+}
+async function usage() {
+  if (!NATIVE) return info('App 前台运行时间', '此功能需要 Android 的使用情况访问权限。');
+  const { granted } = await NATIVE.usageAccess();
+  popup('使用情况访问权限', '启用后，打开统计页时会在本机读取各应用前台时长，点击应用可查看七日趋势。不保存、不上传。' +
+    btn('enableUsageStats', granted ? '启用并查看' : '启用并前往系统设置', 'primary'));
 }
 Object.assign(actions, {
   schedule,
@@ -184,9 +235,18 @@ Object.assign(actions, {
     }
   },
   usage,
+  usageWeek,
+  retryUsage: loadUsage,
   authorizeUsage: () => {
     closeModal();
     return NATIVE.openUsage();
+  },
+  enableUsageStats: async () => {
+    const saved = await change((d) => (d.usageStatsEnabled = true));
+    if (!saved) return;
+    closeModal();
+    if ((await NATIVE.usageAccess()).granted) await loadUsage();
+    else await NATIVE.openUsage();
   },
   permission: () =>
     popup(

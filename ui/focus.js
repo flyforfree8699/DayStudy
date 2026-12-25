@@ -54,7 +54,8 @@ async function notifyTimer(request) {
       remainingMs,
       elapsedMs,
       soundMode: a.task.settings.soundMode,
-      pausedText: paused ? '已暂停 · ' + timeText((a.durationMs ? remainingMs : elapsedMs) / 1000) : '',
+      pausedText: paused ? '已暂停 · ' + timeText((a.durationMs ? remainingMs : elapsedMs) / 1000) +
+        (a.pauseDeadline ? ' · 到时自动继续' : '') : '',
     });
   } catch {
     toast('无法更新计时通知');
@@ -126,7 +127,8 @@ function showFocus(animate = false) {
   focusView.hidden = false;
   focusView.classList.toggle('resting', Study.isBreak(a.phase));
   applyClockStyle();
-  if (paused && a.pauseDeadline && !modal.open) pausePanel();
+  if (paused && a.pauseDeadline > Date.now() && !modal.open) pausePanel();
+  if (!paused && modal.open && modal.matches('.paused')) closeModal();
   $('#pause').disabled = !!data.noPause && !paused && !Study.isBreak(a.phase);
   $('#pause').innerHTML = icon(paused ? 'play' : 'pause');
   $('#pause').ariaLabel = paused ? '继续' : '暂停';
@@ -176,12 +178,13 @@ async function timer(action) {
     );
     if (!result) return;
     if (result.action === 'start' || result.action === 'pause') {
-      closeModal();
+      if (!result.autoResumed || modal.matches('.paused')) closeModal();
       if (result.action === 'pause') stopAudio();
       else playAudio();
       if (!focusView.hidden) showFocus();
       notifyTimer(false);
       guardState();
+      if (result.autoResumed) toast('暂停时间已到，已自动继续计时');
       return;
     }
     stopAudio();
@@ -238,16 +241,13 @@ async function timer(action) {
         '今日专注已完成',
         btn('checkPoster', '打卡 | 保存', 'primary') + btn('close', '稍后再说', 'wide'),
       );
-    if (result.timeout)
-      toast('暂停已超时，' + (result.recorded ? '已保存 ' + duration(result.recorded) : '不足 5 秒，未记录'));
-    else
-      toast(
-        Study.isBreak(a.phase)
-          ? '休息结束'
-          : result.recorded
-            ? '已记录 ' + duration(result.recorded)
-            : '不记录 5 秒钟以下的专注记录',
-      );
+    toast(
+      Study.isBreak(a.phase)
+        ? '休息结束'
+        : result.recorded
+          ? '已记录 ' + duration(result.recorded)
+          : '不记录 5 秒钟以下的专注记录',
+    );
   } finally {
     settling = false;
   }
@@ -330,7 +330,10 @@ Object.assign(actions, {
 if (NATIVE)
   NATIVE.addListener('timerAction', (d) => {
     const a = data.active;
-    if (!a || a.id !== d.sessionId || d.revision !== (a.updatedAt ?? a.startedAt)) return;
+    if (!a || a.id !== d.sessionId) return;
+    // The service can resume before the WebView receives its first tick.
+    const resumedInService = a.pauseDeadline && d.revision === a.pauseDeadline && Date.now() >= a.pauseDeadline;
+    if (!resumedInService && d.revision !== (a.updatedAt ?? a.startedAt)) return;
     if (d.action === 'timeout') timer('tick');
     if (d.action === 'resume' && a.runningSince == null) timer('start');
     if (['pause', 'stop'].includes(d.action) && (!data.noPause || Study.isBreak(a.phase))) timer(d.action);
@@ -342,7 +345,7 @@ let lastSession,
 function pausePanel() {
   popup(
     '',
-    '<strong id="limit"></strong><p>以上是暂停的限制时间。超时将自动结束并保存已专注的时间。</p><p>若需要自定义暂停时长，可在计时结束后前往 我的 · 专注计时核心设置 · 暂停上限。</p>' +
+    '<strong id="limit"></strong><p>倒计时结束后将自动继续计时，暂停期间不计时。</p><p>若需要自定义暂停时长，可在计时结束后前往 我的 · 专注计时核心设置 · 暂停上限。</p>' +
       btn('pause', '继续计时', 'capsule'),
     null,
     'paused',
