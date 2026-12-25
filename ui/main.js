@@ -61,6 +61,7 @@ function render() {
       .join('');
   if (tab === 'stats') {
     initPlots();
+    loadUsage();
     sweep();
   }
   if (taskPage) main.insertAdjacentHTML('afterbegin', '<div class="homeWall" data-photo="home"></div>');

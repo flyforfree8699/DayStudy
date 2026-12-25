@@ -44,6 +44,7 @@ public class TimerForegroundService extends Service {
 
     private FocusOverlay overlay;
     private final Handler pauseHandler = new Handler(Looper.getMainLooper());
+    private AlarmManager.OnAlarmListener resumeAlarm;
     private Handler tickHandler;
     private Runnable tickRunnable;
     private Config lastCfg;
@@ -82,6 +83,12 @@ public class TimerForegroundService extends Service {
      * 并把目标时刻写进 extras，接收器可据此丢弃提前触发的陈旧闹钟。
      */
     public static void scheduleDoneElapsed(Context context, long remainingMs, String phase, String soundMode, String lang, String title, String body) {
+        scheduleDoneAlarm(context, SystemClock.elapsedRealtime() + Math.max(1000L, remainingMs), false,
+                phase, soundMode, lang, title, body);
+    }
+
+    private static void scheduleDoneAlarm(Context context, long at, boolean wallClock,
+            String phase, String soundMode, String lang, String title, String body) {
         try {
             int code = ALARM_FOCUS;
             if ("shortBreak".equals(phase) || "longBreak".equals(phase)) code = ALARM_BREAK;
@@ -94,8 +101,8 @@ public class TimerForegroundService extends Service {
             intent.putExtra(TimerSoundReceiver.EXTRA_LANG, lang);
             intent.putExtra(TimerSoundReceiver.EXTRA_TITLE, title);
             intent.putExtra(TimerSoundReceiver.EXTRA_BODY, body);
-            long atElapsed = SystemClock.elapsedRealtime() + Math.max(1000L, remainingMs);
-            intent.putExtra(TimerSoundReceiver.EXTRA_AT_ELAPSED, atElapsed);
+            int alarmType = wallClock ? AlarmManager.RTC_WAKEUP : AlarmManager.ELAPSED_REALTIME_WAKEUP;
+            intent.putExtra(TimerSoundReceiver.EXTRA_AT_ELAPSED, wallClock ? 0L : at);
             PendingIntent pi = PendingIntent.getBroadcast(context, code, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
@@ -110,9 +117,9 @@ public class TimerForegroundService extends Service {
                 }
             }
             if (canExact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsed, pi);
+                am.setExactAndAllowWhileIdle(alarmType, at, pi);
             } else {
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsed, pi);
+                am.setAndAllowWhileIdle(alarmType, at, pi);
             }
         } catch (Throwable t) {
             // 闹钟权限异常：忽略，前台服务通知仍会刷新
@@ -153,18 +160,10 @@ public class TimerForegroundService extends Service {
             if (ACTION_START.equals(action)) {
                 Config cfg = parse(intent.getStringExtra(EXTRA_CONFIG));
                 lastCfg = cfg;
-                pauseHandler.removeCallbacksAndMessages(null);
+                cancelResume();
                 if (overlay == null) overlay = new FocusOverlay(this);
                 if (!cfg.overlay) overlay.hide();
                 if (cfg.isPaused && cfg.overlay) overlay.show(cfg.pausedText);
-                if (cfg.isPaused && cfg.pauseDeadline > 0) {
-                    pauseHandler.postDelayed(() -> {
-                        if (lastCfg != cfg) return;
-                        TimerNotifierPlugin.notifyTimerAction("timeout", cfg.sessionId, cfg.revision);
-                        stopForeground(STOP_FOREGROUND_REMOVE);
-                        stopSelf();
-                    }, Math.max(0L, cfg.pauseDeadline - System.currentTimeMillis()));
-                }
                 if (cfg.isRunning && !cfg.isPaused) {
                     cfgStartElapsed = SystemClock.elapsedRealtime();
                     cfgTotalMs = cfg.remainingMs;
@@ -180,6 +179,14 @@ public class TimerForegroundService extends Service {
                 }
                 if (cfg.isPaused) {
                     cancelDone(this);
+                    if (cfg.pauseDeadline > 0) {
+                        // Resume and its reserved completion must follow the same clock while paused.
+                        long doneAt = cfg.pauseDeadline + cfg.remainingMs;
+                        if (!"countup".equals(cfg.mode) && doneAt > System.currentTimeMillis()) {
+                            scheduleDoneAlarm(this, doneAt, true, cfg.phase, cfg.soundMode, cfg.lang, null, null);
+                        }
+                        scheduleResume(cfg);
+                    }
                 } else if (cfg.isRunning && cfg.remainingMs > 0 && !"countup".equals(cfg.mode)) {
                     // 先取消旧的再挂新的，避免任何残留/陈旧的完成闹钟
                     cancelDone(this);
@@ -201,6 +208,49 @@ public class TimerForegroundService extends Service {
             // 任何异常都不允许拖垮进程
         }
         return START_NOT_STICKY;
+    }
+
+    private void cancelResume() {
+        pauseHandler.removeCallbacksAndMessages(null);
+        if (resumeAlarm != null) {
+            getSystemService(AlarmManager.class).cancel(resumeAlarm);
+            resumeAlarm = null;
+        }
+    }
+
+    private void scheduleResume(Config cfg) {
+        // Handler uses uptime (stops during deep sleep); also request a wall-clock wakeup.
+        Runnable resume = () -> {
+            if (lastCfg != cfg || !cfg.isPaused) return;
+            cancelResume();
+            long late = System.currentTimeMillis() - cfg.pauseDeadline;
+            if (late < 0) {
+                scheduleResume(cfg);
+                return;
+            }
+            long pausedRevision = cfg.revision;
+            cfg.revision = cfg.pauseDeadline;
+            cfg.pauseDeadline = 0;
+            cfg.isPaused = false;
+            cfg.isRunning = true;
+            cfgStartElapsed = SystemClock.elapsedRealtime() - late;
+            cfgTotalMs = cfg.remainingMs;
+            cfgElapsedMs = cfg.elapsedMs;
+            if (!"countup".equals(cfg.mode) && cfg.remainingMs > late) {
+                cancelDone(this);
+                scheduleDoneElapsed(this, cfg.remainingMs - late, cfg.phase, cfg.soundMode, cfg.lang, null, null);
+            }
+            startTicker();
+            TimerNotifierPlugin.notifyTimerAction("timeout", cfg.sessionId, pausedRevision);
+        };
+        pauseHandler.postDelayed(resume, Math.max(0L, cfg.pauseDeadline - System.currentTimeMillis()));
+        resumeAlarm = resume::run;
+        try {
+            getSystemService(AlarmManager.class).setExact(AlarmManager.RTC_WAKEUP,
+                    cfg.pauseDeadline, "DayStudy:resume", resumeAlarm, pauseHandler);
+        } catch (SecurityException unavailable) {
+            resumeAlarm = null; // Handler and WebView still reconcile against the same deadline.
+        }
     }
 
     private void startTicker() {
@@ -246,7 +296,8 @@ public class TimerForegroundService extends Service {
     @Override
     public void onDestroy() {
         stopTicker();
-        pauseHandler.removeCallbacksAndMessages(null);
+        lastCfg = null;
+        cancelResume();
         if (overlay != null) overlay.hide();
         super.onDestroy();
     }
