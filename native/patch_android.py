@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -35,14 +36,20 @@ build_file = Path(root, "app", "build.gradle")
 build_text = build_file.read_text(encoding="utf-8")
 for key, value in {
     "applicationId": '"com.study.pomodoro.preview21"',
-    "versionCode": "4",
-    "versionName": '"2.2.1"',
+    "versionCode": "5",
+    "versionName": '"2.2.2"',
 }.items():
     build_text, count = re.subn(rf"(?m)^(\s*{key}\s+)[^\n]+", lambda m: m[1] + value, build_text)
     if count != 1:
         sys.exit(f"Could not set {key} in {build_file}")
 build_file.write_text(build_text, encoding="utf-8")
 
+
+# A separate drawable keeps the original launcher pixels even on devices with adaptive icons.
+res = Path(root, "app", "src", "main", "res")
+notification_icon = res / "drawable-nodpi" / "ic_daystudy_notification.png"
+notification_icon.parent.mkdir(exist_ok=True)
+shutil.copyfile(res / "mipmap-xxxhdpi" / "ic_launcher.png", notification_icon)
 
 # 1) AndroidManifest.xml
 tree = ET.parse(manifest)

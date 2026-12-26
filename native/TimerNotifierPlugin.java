@@ -17,6 +17,7 @@ import android.provider.Settings;
 import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSArray;
@@ -55,17 +56,68 @@ public class TimerNotifierPlugin extends Plugin {
     }
 
 
-    private static TimerNotifierPlugin instance;
+    private static volatile TimerNotifierPlugin instance;
 
-    public static void notifyTimerAction(String action, String sessionId, long revision) {
+    private static final Object TIMER_PREFS_LOCK = new Object();
+
+    static android.content.SharedPreferences timerPrefs(android.content.Context context) {
+        return context.getSharedPreferences("timerControls", android.content.Context.MODE_PRIVATE);
+    }
+
+    private static org.json.JSONArray pendingQueue(android.content.SharedPreferences prefs) {
+        String raw = prefs.getString("pending", null);
+        if (raw == null || raw.isEmpty()) return new org.json.JSONArray();
         try {
-            TimerNotifierPlugin p = instance;
-            if (p != null) {
-                p.notifyListeners("timerAction", new JSObject().put("action", action).put("sessionId", sessionId).put("revision", revision));
-            }
-        } catch (Throwable t) {
-            // 页面未就绪时忽略（如进程刚被拉起）
+            if (raw.charAt(0) == '[') return new org.json.JSONArray(raw);
+            return new org.json.JSONArray().put(raw);
+        } catch (org.json.JSONException ignored) {
+            return new org.json.JSONArray();
         }
+    }
+
+    static void notifyTimerAction(android.content.Context context, String action, String sessionId, long revision) {
+        JSObject event = new JSObject().put("action", action).put("sessionId", sessionId)
+                .put("revision", revision).put("at", System.currentTimeMillis());
+        // Timeout is reconstructed from pauseDeadline. Keep every button press until JS saves it.
+        if (!"timeout".equals(action)) {
+            synchronized (TIMER_PREFS_LOCK) {
+                android.content.SharedPreferences prefs = timerPrefs(context);
+                org.json.JSONArray queue = pendingQueue(prefs);
+                queue.put(event.toString());
+                prefs.edit().putString("pending", queue.toString()).apply();
+            }
+        }
+        TimerNotifierPlugin p = instance;
+        if (p != null) p.notifyListeners("timerAction", event, true);
+    }
+
+    @PluginMethod
+    public void pendingAction(PluginCall call) {
+        synchronized (TIMER_PREFS_LOCK) {
+            org.json.JSONArray queue = pendingQueue(timerPrefs(getContext()));
+            String event = queue.optString(0, null);
+            call.resolve(new JSObject().put("event", event));
+        }
+    }
+
+    @PluginMethod
+    public void acknowledgeAction(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            synchronized (TIMER_PREFS_LOCK) {
+                android.content.SharedPreferences prefs = timerPrefs(getContext());
+                org.json.JSONArray queue = pendingQueue(prefs);
+                String head = queue.optString(0, null);
+                if (head != null && call.getString("event", "").equals(head)) {
+                    org.json.JSONArray remaining = new org.json.JSONArray();
+                    for (int i = 1; i < queue.length(); i++) remaining.put(queue.opt(i));
+                    android.content.SharedPreferences.Editor edit = prefs.edit();
+                    if (remaining.length() == 0) edit.remove("pending");
+                    else edit.putString("pending", remaining.toString());
+                    edit.apply();
+                }
+            }
+            call.resolve();
+        });
     }
 
     @Override
@@ -84,6 +136,7 @@ public class TimerNotifierPlugin extends Plugin {
                     }
                 });
         TimerForegroundService.ensureChannel(getContext());
+        restorePinOwnership();
     }
 
     private boolean canNotify() {
@@ -232,25 +285,68 @@ public class TimerNotifierPlugin extends Plugin {
     private final android.os.Handler pinHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean requestedPin;
 
+    private android.content.SharedPreferences pinPrefs() {
+        return getContext().getSharedPreferences("dayStudyPin", android.content.Context.MODE_PRIVATE);
+    }
+
     private boolean pinned() {
         android.app.ActivityManager manager = (android.app.ActivityManager)
                 getContext().getSystemService(android.content.Context.ACTIVITY_SERVICE);
         return manager.getLockTaskModeState() == android.app.ActivityManager.LOCK_TASK_MODE_PINNED;
     }
 
-    private void releasePin() {
-        if (requestedPin && pinned()) {
-            getActivity().stopLockTask();
+    private boolean ownsPin(String sessionId) {
+        android.content.SharedPreferences prefs = pinPrefs();
+        long until = prefs.getLong("until", 0L);
+        String owner = prefs.getString("sessionId", "");
+        return until > System.currentTimeMillis() && owner.equals(sessionId == null ? "" : sessionId);
+    }
+
+    private void rememberPin(String sessionId, long until) {
+        pinPrefs().edit().putString("sessionId", sessionId == null ? "" : sessionId).putLong("until", until).apply();
+    }
+
+    private void forgetPin() {
+        pinPrefs().edit().clear().apply();
+    }
+
+    private void schedulePinRelease(long until) {
+        pinHandler.removeCallbacksAndMessages(null);
+        long delay = until - System.currentTimeMillis();
+        if (delay > 0) pinHandler.postDelayed(() -> {
+            try { releasePin(null); } catch (RuntimeException ignored) {}
+        }, delay);
+    }
+
+    private void restorePinOwnership() {
+        android.content.SharedPreferences prefs = pinPrefs();
+        long until = prefs.getLong("until", 0L);
+        if (until <= System.currentTimeMillis() || !pinned()) {
+            forgetPin();
+            requestedPin = false;
+            return;
         }
+        requestedPin = true;
+        schedulePinRelease(until);
+    }
+
+    private void releasePin(String sessionId) {
+        boolean owned = sessionId == null ? requestedPin : ownsPin(sessionId);
+        if (!owned) return;
+        if (pinned()) getActivity().stopLockTask();
+        forgetPin();
         requestedPin = false;
     }
 
     @PluginMethod
     public void pin(PluginCall call) {
         long until = call.getData().optLong("until", 0L);
+        String sessionId = call.getString("sessionId", "");
         getActivity().runOnUiThread(() -> {
             long duration = until - System.currentTimeMillis();
-            if (duration <= 0 || duration > 43200000L || pinned()) {
+            boolean refresh = call.getBoolean("refresh", false);
+            boolean owned = ownsPin(sessionId);
+            if (duration <= 0 || duration > 43200000L || (refresh ? (!pinned() || !owned) : pinned())) {
                 call.reject("屏幕固定状态或时长无效");
                 return;
             }
@@ -261,12 +357,10 @@ public class TimerNotifierPlugin extends Plugin {
                     call.reject("此设备由管理员管理");
                     return;
                 }
-                getActivity().startLockTask();
+                if (!refresh) getActivity().startLockTask();
                 requestedPin = true;
-                pinHandler.removeCallbacksAndMessages(null);
-                pinHandler.postDelayed(() -> {
-                    try { releasePin(); } catch (RuntimeException ignored) {}
-                }, duration);
+                rememberPin(sessionId, until);
+                schedulePinRelease(until);
                 call.resolve();
             } catch (RuntimeException e) {
                 call.reject("无法固定屏幕", e);
@@ -276,15 +370,25 @@ public class TimerNotifierPlugin extends Plugin {
 
     @PluginMethod
     public void pinState(PluginCall call) {
-        call.resolve(new JSObject().put("pinned", pinned()));
+        String sessionId = call.getString("sessionId", "");
+        boolean isPinned = pinned();
+        boolean owned = isPinned && ownsPin(sessionId);
+        if (!isPinned && requestedPin) {
+            requestedPin = false;
+            forgetPin();
+        }
+        call.resolve(new JSObject().put("pinned", isPinned).put("owned", owned));
     }
 
     @PluginMethod
     public void unpin(PluginCall call) {
+        String sessionId = call.getString("sessionId", "");
         getActivity().runOnUiThread(() -> {
             try {
-                releasePin();
-                pinHandler.removeCallbacksAndMessages(null);
+                if (ownsPin(sessionId)) {
+                    releasePin(sessionId);
+                    pinHandler.removeCallbacksAndMessages(null);
+                }
                 call.resolve();
             } catch (RuntimeException e) {
                 call.reject("请按系统提示解除固定", e);
@@ -531,10 +635,11 @@ public class TimerNotifierPlugin extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
+        pinHandler.removeCallbacksAndMessages(null);
         usageWorker.shutdownNow();
         room.worker.execute(room::close);
         room.worker.shutdown();
-        instance=null;
+        if (instance == this) instance = null;
         super.handleOnDestroy();
     }
 
@@ -585,9 +690,10 @@ public class TimerNotifierPlugin extends Plugin {
             android.app.NotificationManager nm=getContext().getSystemService(android.app.NotificationManager.class);
             if(Build.VERSION.SDK_INT>=26)nm.createNotificationChannel(new android.app.NotificationChannel("study_remind","待办提醒",android.app.NotificationManager.IMPORTANCE_DEFAULT));
             android.app.PendingIntent open=android.app.PendingIntent.getActivity(getContext(),9,new Intent(getContext(),MainActivity.class),android.app.PendingIntent.FLAG_IMMUTABLE);
-            nm.notify(404,new androidx.core.app.NotificationCompat.Builder(getContext(),"study_remind")
-                .setSmallIcon(R.drawable.ic_notification).setContentTitle("待办提醒")
-                .setContentText(call.getString("text","")).setContentIntent(open).setAutoCancel(true).build());
+            NotificationCompat.Builder reminder = StudyNotification.builder(getContext(), "study_remind")
+                    .setContentTitle("待办提醒").setContentText(call.getString("text", ""))
+                    .setContentIntent(open).setAutoCancel(true);
+            nm.notify(404, reminder.build());
             call.resolve();
         }catch(RuntimeException e){call.reject("请开启通知权限");}
     }

@@ -136,6 +136,7 @@ function showFocus(animate = false) {
   clockTick();
 }
 function clockTick() {
+  if (syncingTimer) return;
   const a = data.active;
   if (!a) return;
   if (a.pauseDeadline) {
@@ -168,13 +169,13 @@ function clockTick() {
   }
   if (!settling && timed && ms >= a.durationMs) timer('tick');
 }
-async function timer(action) {
+async function timer(action, eventTime) {
   const a = data.active;
   if (!a || settling) return;
   settling = true;
   try {
     const result = await change((d) =>
-      Study.transition(d, action, { expectedId: a.id, taskId: a.task.id, now: Date.now(), id: uid() }),
+      Study.transition(d, action, { expectedId: a.id, taskId: a.task.id, now: eventTime ?? Date.now(), id: uid() }),
     );
     if (!result) return;
     if (result.action === 'start' || result.action === 'pause') {
@@ -182,18 +183,29 @@ async function timer(action) {
       if (result.action === 'pause') stopAudio();
       else playAudio();
       if (!focusView.hidden) showFocus();
-      notifyTimer(false);
+      if (!syncingTimer) notifyTimer(false);
       guardState();
+      if (NATIVE && !data.lock) {
+        const current = data.active, now = Date.now();
+        const state = await focusPinState(current?.id);
+        focusPinned = !!state.owned;
+        const remaining = current.durationMs ? current.durationMs - Study.elapsed(current, now) : 43200000;
+        const until = current.runningSince === null && !current.pauseDeadline ? now + 43200000
+          : Math.min(now + 43200000, (current.pauseDeadline || now) + remaining);
+        if (focusPinned && until > now)
+          NATIVE.pin({ sessionId: current.id, until, refresh: true }).catch(() => toast('无法更新屏幕固定时长'));
+      }
       if (result.autoResumed) toast('暂停时间已到，已自动继续计时');
       return;
     }
     stopAudio();
     overlayId = null;
-    await stopProtection();
     if (NATIVE) {
-      if (!result.natural) await NATIVE.cancelDone().catch(() => {});
+      // Early completion earns a break but must not leave the original alarm armed.
+      if (action !== 'tick' || !result.natural) await NATIVE.cancelDone().catch(() => {});
       await NATIVE.stop().catch(() => {});
     }
+    await stopProtection(a.id);
     closeModal();
     if (result.natural && a.task.settings.soundMode !== 'silent' && !NATIVE) navigator.vibrate?.(300);
     if (result.natural && a.queue?.length) {
@@ -250,6 +262,10 @@ async function timer(action) {
     );
   } finally {
     settling = false;
+    if (syncAgain && !syncingTimer) {
+      syncAgain = false;
+      syncTimer();
+    }
   }
 }
 function reasonDialog() {
@@ -327,17 +343,52 @@ Object.assign(actions, {
     };
   },
 });
-if (NATIVE)
-  NATIVE.addListener('timerAction', (d) => {
-    const a = data.active;
-    if (!a || a.id !== d.sessionId) return;
-    // The service can resume before the WebView receives its first tick.
-    const resumedInService = a.pauseDeadline && d.revision === a.pauseDeadline && Date.now() >= a.pauseDeadline;
-    if (!resumedInService && d.revision !== (a.updatedAt ?? a.startedAt)) return;
-    if (d.action === 'timeout') timer('tick');
-    if (d.action === 'resume' && a.runningSince == null) timer('start');
-    if (['pause', 'stop'].includes(d.action) && (!data.noPause || Study.isBreak(a.phase))) timer(d.action);
-  });
+let syncingTimer = false, syncAgain = false;
+async function syncTimer() {
+  if (!NATIVE) return;
+  if (syncingTimer || settling) {
+    syncAgain = true;
+    return;
+  }
+  syncingTimer = true;
+  try {
+    const sessionId = data.active?.id;
+    if (sessionId && data.strict && !data.lock && !Study.isBreak(data.active.phase)) {
+      const state = await focusPinState(sessionId);
+      if (data.active?.id === sessionId) focusPinned = !!state.owned;
+    }
+    let batchRevision = data.active?.updatedAt ?? data.active?.startedAt;
+    while (!settling) {
+      const { event } = await NATIVE.pendingAction();
+      if (!event) break;
+      const d = JSON.parse(event), a = data.active;
+      const resumed = a?.pauseDeadline && d.revision === a.pauseDeadline && d.at >= a.pauseDeadline;
+      const revision = a?.updatedAt ?? a?.startedAt;
+      if (a && a.id === d.sessionId && (resumed || d.revision === revision || d.revision === batchRevision)) {
+        const resume = d.action === 'resume' && a.runningSince == null;
+        const control = ['pause', 'stop'].includes(d.action) && (!data.noPause || Study.isBreak(a.phase));
+        if (resume || control) {
+          await timer(resume ? 'start' : d.action, d.at);
+          if (data.active === a) return; // Storage failed; retry on the next foreground sync.
+        }
+      }
+      await NATIVE.acknowledgeAction({ event });
+    }
+    if (settling) syncAgain = true;
+  } catch {
+    toast('无法同步通知操作');
+  } finally {
+    syncingTimer = false;
+    if (syncAgain) {
+      syncAgain = false;
+      syncTimer();
+    } else if (data.active && !settling) {
+      clockTick();
+      notifyTimer(false);
+    }
+  }
+}
+if (NATIVE) NATIVE.addListener('timerAction', syncTimer);
 let lastSession,
   overlayId = null,
   landscape = false,

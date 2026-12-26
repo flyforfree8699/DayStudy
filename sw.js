@@ -1,4 +1,4 @@
-const CACHE = 'daystudy-shell-v9';
+const CACHE = 'daystudy-shell-v10';
 const SHELL = [
   './ui/mobile.css',
   './ui/panels.css',

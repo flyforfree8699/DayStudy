@@ -94,22 +94,18 @@ function pieChart(rows = pieRows(), period = unit) {
   return `<div class="tabs">${option}</div>${total ? `<svg class="pie" viewBox="0 0 360 170" role="img" aria-label="各待办专注时长"><g class="sweep">${segments}</g>${labels}</svg>` : '<div class="noPie">暂无专注记录</div>'}
  <div class="sum">总计 ${duration(total)}</div>${btn('recordMenu', '查看专注记录', 'capsule')}<div class="legend">${legend}</div>`;
 }
-function graph(points, labels, bars = false, clock = false, sleep = false, annual = false) {
-  const step = 270 / Math.max(1, points.length - (bars ? 0 : 1));
-  const { min, tick } = Planner.plotScale(points, clock);
-  let output = '',
-    path = '',
-    fills = '',
-    peak = '',
-    peakStart,
-    clockPath = '',
-    clockStart;
+function graph(points, labels, bars = false, clock = false, sleep = false, annual = false, visible = 0) {
+  const count = visible || points.length;
+  const step = 300 / count;
+  const width = 300 + (points.length - count) * step;
+  const { min, tick } = Planner.plotScale(points, clock, sleep);
+  let axis = '', output = '', path = '', fills = '', peak = '', peakStart;
   for (let i = 0; i <= 5; i++) {
     const value = min + i * tick;
-    output += `<text x="42" y="${151 - i * 26}" text-anchor="end">${sleep ? value % 24 : value} ${clock ? '点' : data.hours && !bars ? '小时' : '分钟'}</text>`;
+    axis += `<text x="42" y="${151 - i * 26}" text-anchor="end">${sleep ? value % 24 : value} ${clock ? '点' : data.hours && !bars ? '小时' : '分钟'}</text>`;
   }
   const pts = points.map((n, i) => [
-    55 + (i + (bars ? 0.5 : 0)) * step,
+    (visible ? 0 : 50) + (i + 0.5) * step,
     n === null ? 148 : 148 - (130 * Math.max(0, n - min)) / (5 * tick),
   ]);
   pts.forEach(([x, y], i) => {
@@ -118,23 +114,13 @@ function graph(points, labels, bars = false, clock = false, sleep = false, annua
     if (bars)
       output += `<rect x="${x - step * 0.33}" y="${y}" width="${step * 0.66}" height="${148 - y}" rx="5" fill="var(--blue)" opacity="${[1, 0.8, 0.55, 0.4][i % 4]}"/>`;
     else {
-      if (clock && n === null) return;
       const [px, py] = pts[i - 1] || [x, y];
-      const connected = i > 0 && (!clock || points[i - 1] !== null);
-      const command = !connected
+      const command = i === 0
         ? `M${x} ${y}`
         : data.straight
           ? ` L${x} ${y}`
           : ` C${px + step / 2} ${py} ${x - step / 2} ${y} ${x} ${y}`;
       path += command;
-      if (clock) {
-        if (!connected) clockStart = x;
-        clockPath += command;
-        if (i === pts.length - 1 || points[i + 1] === null) {
-          fills += `<path d="${clockPath} V148 H${clockStart}Z" fill="url(#area)"/>`;
-          clockPath = '';
-        }
-      }
       // Each annual peak gets its own gradient bounds, even next to a much taller peak.
       if (annual && i && (py < 148 || y < 148)) {
         if (!peak) peakStart = px;
@@ -146,24 +132,28 @@ function graph(points, labels, bars = false, clock = false, sleep = false, annua
       }
       output += `<circle cx="${x}" cy="${y}" r="2.5" fill="var(--blue)"/>`;
     }
-    if (clock ? n !== null : n)
-      output += `<text class="value" x="${x}" y="${y - 5}" text-anchor="middle">${clock ? Planner.clockLabel(n * 60) : bars ? Math.round(n * 10) / 10 : Planner.plotDuration(n * (data.hours ? 60 : 1))}</text>`;
+    if (clock ? n !== null : n) {
+      const value = clock ? Planner.clockLabel(n * 60)
+        : bars ? String(Math.round(n * 10) / 10) : Planner.plotDuration(n * (data.hours ? 60 : 1));
+      const lines = value.split(/(?<=小时)(?=\d)/);
+      const text = lines.map((line, j) => `<tspan x="${x}" dy="${j ? 9 : 0}">${line}</tspan>`).join('');
+      output += `<text class="value" x="${x}" y="${y - 5 - (lines.length - 1) * 9}" text-anchor="middle">${text}</text>`;
+    }
   });
-  if (!annual && !bars && !clock) fills = `<path d="${path} V148 H55Z" fill="url(#area)"/>`;
-  return `<svg class="plot" viewBox="0 0 350 175">${fills}${output}${bars ? '' : `<path d="${path}" fill="none" stroke="var(--blue)" stroke-width="1.6"/>`}</svg>`;
+  if (!annual && !bars) fills = `<path d="${path} V148 H${pts[0][0]}Z" fill="url(#area)"/>`;
+  const stroke = bars ? '' : `<path d="${path}" fill="none" stroke="var(--blue)" stroke-width="1.6"/>`;
+  const body = fills + output + stroke;
+  if (!visible) return `<svg class="plot" viewBox="0 0 350 175">${axis + body}</svg>`;
+  return `<svg class="plot plotAxis" viewBox="0 0 50 175">${axis}</svg>
+    <div class="plotScroll" tabindex="0" role="region" aria-label="${bars ? '专注时段' : '日期'}，左右滑动查看">
+      <svg class="plot" style="width:${width / 3}%" viewBox="0 0 ${width} 175">${body}</svg>
+    </div>`;
 }
 const plotPages = new Map();
 function plots(k, points, labels, bars = false, clock = false) {
-  let start = 0;
-  if (bars) {
-    const i = points.findIndex(Boolean);
-    start = Math.min(Math.max(i, 0), points.length - 6);
-  } else if (k === 'year') start = 5;
-  else start = Math.min(Math.max(0, points.findIndex(Boolean) - 2), points.length - 7);
-  const width = bars ? 6 : k === 'year' ? 7 : Math.min(data.rangeDays || 7, points.length);
-  start = Math.min(start, points.length - width);
-  plotPages.set(k, { width, points, labels, bars, clock });
-  return '<div class="plots" data-offset="' + start + '" data-chart="' + k + '"></div>';
+  const start = Planner.plotStart(points, bars, clock, k === 'year');
+  plotPages.set(k, { points, labels, bars, clock });
+  return `<div class="plots" data-offset="${start}" data-chart="${k}"></div>`;
 }
 function chartBody(k) {
   const d = chartDate(k),
@@ -172,13 +162,11 @@ function chartBody(k) {
   if (k === 'total') return metrics(chartRows(), true);
   if (k === 'day') return metrics(rows, false);
   if (k === 'pie') return pieChart();
-  if (k === 'hours')
-    return plots(
-      k,
-      Planner.hourly(rows).map((v) => v / 60),
-      Array.from({ length: 24 }, (_, i) => i + ' 点'),
-      true,
-    );
+  if (k === 'hours') {
+    const values = Planner.hourly(rows);
+    if (!values.some((n) => n > 0)) return '<div class="placeholder">暂无专注记录</div>';
+    return plots(k, values.map((v) => v / 60), Array.from({ length: 24 }, (_, i) => i + ' 点'), true);
+  }
   if (k === 'usage') return '<div class="usageBody"><div class="placeholder">正在读取前台时长…</div></div>';
   if (k === 'reasons') {
     const counts = {};
@@ -199,16 +187,6 @@ function chartBody(k) {
     pts = [],
     checks = ['wake', 'sleep'].includes(k);
   const values = checks ? data.checks[k] || {} : {};
-  const checkValues = Object.entries(values)
-    .filter(([day]) => day >= a && day <= b)
-    .map(([, value]) => Planner.checkMinutes(value, k === 'sleep'))
-    .filter((value) => value !== null);
-  if (checks && !checkValues.length)
-    return btn(
-      'checkin',
-      '点击主界面右上角打卡按钮可进行' + (k === 'wake' ? '起床' : '睡眠') + '时间记录',
-      'placeholder',
-    );
   for (let key = a; key <= b; key = shift(key, 1, k === 'year' ? 'month' : 'day')) {
     const month = key.slice(0, 7),
       label = k === 'year' ? month.slice(2) : key.slice(5);
@@ -221,16 +199,12 @@ function chartBody(k) {
           ) / 60,
     );
   }
-  return (
-    plots(k, checks || data.hours ? pts.map((n) => n === null ? null : n / 60) : pts, days, false, checks) +
-    (checks
-      ? '<div class="sum">平均' +
-        (k === 'wake' ? '起床' : '入睡') +
-        '时间 ' +
-        Planner.clockLabel(checkValues.reduce((s, n) => s + n, 0) / checkValues.length) +
-        '</div>'
-      : '')
-  );
+  const hours = checks || data.hours ? pts.map((n) => n === null ? null : n / 60) : pts;
+  const plot = plots(k, hours, days, false, checks);
+  if (!checks) return plot;
+  const avg = Planner.meanCheckTime(pts);
+  if (avg === null) return plot + btn('checkin', '记录' + (k === 'wake' ? '起床' : '睡眠') + '时间', 'capsule');
+  return plot + '<div class="sum">平均' + (k === 'wake' ? '起床' : '入睡') + '时间 ' + avg + '</div>';
 }
 function stats() {
   return (
@@ -248,28 +222,42 @@ function stats() {
 }
 function initPlots(selector = '.plots') {
   $$(selector).forEach((el) => {
-    const { width, points, labels, bars, clock } = plotPages.get(el.dataset.chart);
-    const offset = +el.dataset.offset;
-    function show(i) {
-      const kind = el.dataset.chart;
-      el.innerHTML = graph(points.slice(i, i + width), labels.slice(i, i + width), bars, clock, kind === 'sleep', kind === 'year');
-      el.dataset.offset = i;
+    const kind = el.dataset.chart;
+    const { points, labels, bars, clock } = plotPages.get(kind);
+    const limit = bars ? 6 : kind === 'year' ? 7 : data.rangeDays || 7;
+    // Keep a single scale for the entire series and space for each date and time label.
+    const capacity = Math.max(7, Math.min(clock ? 10 : 7, Math.floor(el.clientWidth * 6 / 7 / 44)));
+    const visible = Math.min(points.length, limit, capacity);
+    el.innerHTML = graph(points, labels, bars, clock, kind === 'sleep', kind === 'year', visible);
+    const scroll = el.querySelector('.plotScroll');
+    const last = points.length - visible;
+    if (last <= 0) return;
+    const step = () => (scroll.scrollWidth - scroll.clientWidth) / last;
+    const nav = document.createElement('div');
+    nav.className = 'plotNav';
+    nav.innerHTML = '<button type="button" aria-label="向前查看">' + icon('left') + '</button>' +
+      '<span>左右滑动查看</span><button type="button" aria-label="向后查看">' + icon('right') + '</button>';
+    el.append(nav);
+    const [prev, next] = nav.querySelectorAll('button');
+    function sync() {
+      const index = Math.max(0, Math.min(last, Math.round(scroll.scrollLeft / step())));
+      el.dataset.offset = index;
+      prev.disabled = scroll.scrollLeft <= 1;
+      next.disabled = scroll.scrollLeft >= scroll.scrollWidth - scroll.clientWidth - 1;
     }
-    show(offset);
-    let start;
-    el.onpointerdown = (e) => {
-      start = e.clientX;
-      el.setPointerCapture(e.pointerId);
-    };
-    el.onpointerup = (e) => {
-      const delta = start - e.clientX;
-      if (Math.abs(delta) > 20)
-        show(
-          Math.min(
-            points.length - width,
-            Math.max(0, +el.dataset.offset + (Math.round(delta / 55) || Math.sign(delta))),
-          ),
-        );
+    const move = (by) => scroll.scrollBy({ left: by * visible * step(), behavior: 'smooth' });
+    prev.onclick = () => move(-1);
+    next.onclick = () => move(1);
+    scroll.onscroll = sync;
+    scroll.scrollLeft = Math.min(+el.dataset.offset, last) * step();
+    sync();
+    // Touch and trackpads use native scrolling. Mouse dragging works on desktop too.
+    scroll.onpointerdown = (event) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0) return;
+      scroll.setPointerCapture(event.pointerId);
+      const start = event.clientX + scroll.scrollLeft;
+      scroll.onpointermove = (e) => { scroll.scrollLeft = start - e.clientX; };
+      scroll.onlostpointercapture = () => { scroll.onpointermove = null; };
     };
   });
 }
@@ -295,7 +283,7 @@ function showRecords(rows) {
             ' ' +
             esc(r.startTime) +
             '</small>' +
-            esc(data.notes?.[r.id.slice(0, -11)]) +
+            esc(data.notes?.[noteKey(r)]) +
             '</span>',
           duration(r.duration),
         ),
@@ -358,7 +346,7 @@ Object.assign(actions, {
           choices('axis', { minutes: '分钟', hours: '小时' }, data.hours ? 'hours' : 'minutes'),
         ) +
         row(
-          '月度数据显示范围',
+          '月度图表单屏最多显示',
           choices('days', { 7: '7天', 14: '14天', 31: '整月' }, String(data.rangeDays || 7)),
         ),
       () =>

@@ -29,7 +29,8 @@ import java.util.Locale;
  */
 public class TimerForegroundService extends Service {
 
-    public static final String CHANNEL_ID = "study_timer";
+    private static final String CHANNEL_ID = "study_timer";
+    private static final String STATUS_CHANNEL_ID = "study_timer_status";
     public static final int NOTIFICATION_ID = 1001;
 
     private static final String ACTION_START = "com.study.pomodoro.START";
@@ -42,6 +43,7 @@ public class TimerForegroundService extends Service {
     private static final int ALARM_BREAK = 9002;
     private static final int ALARM_COUNTDOWN = 9003;
 
+    private String timerChannel;
     private FocusOverlay overlay;
     private final Handler pauseHandler = new Handler(Looper.getMainLooper());
     private AlarmManager.OnAlarmListener resumeAlarm;
@@ -52,18 +54,24 @@ public class TimerForegroundService extends Service {
     private long cfgTotalMs;
     private long cfgElapsedMs;
 
-    public static void ensureChannel(Context context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+    public static String ensureChannel(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return CHANNEL_ID;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "专注计时", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("显示计时状态，不响铃");
-            nm.createNotificationChannel(ch);
-        }
+        // Preserve the channel if the user already adjusted its importance or disabled it.
+        NotificationChannel current = nm.getNotificationChannel(STATUS_CHANNEL_ID);
+        if (current != null) return STATUS_CHANNEL_ID;
+        NotificationChannel old = nm.getNotificationChannel(CHANNEL_ID);
+        if (old != null && (old.getImportance() != NotificationManager.IMPORTANCE_LOW
+                || Build.VERSION.SDK_INT < 29 || old.hasUserSetImportance())) return CHANNEL_ID;
+        NotificationChannel ch = new NotificationChannel(STATUS_CHANNEL_ID, "专注计时状态", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setSound(null, null);
+        ch.enableVibration(false);
+        ch.setDescription("在状态栏显示计时，保持静音");
+        nm.createNotificationChannel(ch);
+        return STATUS_CHANNEL_ID;
     }
 
     public static void start(Context context, JSONObject config) {
-        ensureChannel(context);
         Intent intent = new Intent(context, TimerForegroundService.class);
         intent.setAction(ACTION_START);
         intent.putExtra(EXTRA_CONFIG, config == null ? "{}" : config.toString());
@@ -71,7 +79,13 @@ public class TimerForegroundService extends Service {
     }
 
     public static void stop(Context context) {
+        TimerNotifierPlugin.timerPrefs(context).edit().remove("session").remove("revision").apply();
         context.stopService(new Intent(context, TimerForegroundService.class));
+    }
+
+    private void rememberControls(Config cfg) {
+        TimerNotifierPlugin.timerPrefs(this).edit().putString("session", cfg.sessionId)
+                .putLong("revision", cfg.revision).apply();
     }
 
     public static void scheduleDone(Context context, long at, String phase, String soundMode, String lang, String title, String body) {
@@ -158,8 +172,10 @@ public class TimerForegroundService extends Service {
             }
             String action = intent.getAction();
             if (ACTION_START.equals(action)) {
+                timerChannel = ensureChannel(this);
                 Config cfg = parse(intent.getStringExtra(EXTRA_CONFIG));
                 lastCfg = cfg;
+                rememberControls(cfg);
                 cancelResume();
                 if (overlay == null) overlay = new FocusOverlay(this);
                 if (!cfg.overlay) overlay.hide();
@@ -193,16 +209,26 @@ public class TimerForegroundService extends Service {
                     scheduleDoneElapsed(this, cfg.remainingMs,
                             cfg.phase, cfg.soundMode, cfg.lang, null, null);
                 }
-            } else if (lastCfg != null
-                    && lastCfg.sessionId.equals(intent.getStringExtra("sessionId"))
-                    && lastCfg.revision == intent.getLongExtra("revision", -1L)) {
-                if (ACTION_STOP_BTN.equals(action)) {
-                    TimerNotifierPlugin.notifyTimerAction("stop", lastCfg.sessionId, lastCfg.revision);
-                } else if (ACTION_PAUSE_BTN.equals(action)) {
-                    TimerNotifierPlugin.notifyTimerAction("pause", lastCfg.sessionId, lastCfg.revision);
-                } else if (ACTION_RESUME_BTN.equals(action)) {
-                    TimerNotifierPlugin.notifyTimerAction("resume", lastCfg.sessionId, lastCfg.revision);
+            } else {
+                android.content.SharedPreferences prefs = TimerNotifierPlugin.timerPrefs(this);
+                String session = intent.getStringExtra("sessionId");
+                long revision = intent.getLongExtra("revision", -1L);
+                String button = ACTION_STOP_BTN.equals(action) ? "stop" : ACTION_PAUSE_BTN.equals(action)
+                        ? "pause" : ACTION_RESUME_BTN.equals(action) ? "resume" : null;
+                if (button != null && session != null && session.equals(prefs.getString("session", null))
+                        && revision == prefs.getLong("revision", -2L)) {
+                    if (!"resume".equals(button)) {
+                        cancelResume();
+                        cancelDone(this);
+                        stopTicker();
+                    }
+                    if ("stop".equals(button)) {
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                        stopSelf(startId);
+                    }
+                    TimerNotifierPlugin.notifyTimerAction(this, button, session, revision);
                 }
+                if (lastCfg == null) stopSelf(startId);
             }
         } catch (Throwable t) {
             // 任何异常都不允许拖垮进程
@@ -241,7 +267,8 @@ public class TimerForegroundService extends Service {
                 scheduleDoneElapsed(this, cfg.remainingMs - late, cfg.phase, cfg.soundMode, cfg.lang, null, null);
             }
             startTicker();
-            TimerNotifierPlugin.notifyTimerAction("timeout", cfg.sessionId, pausedRevision);
+            rememberControls(cfg);
+            TimerNotifierPlugin.notifyTimerAction(this, "timeout", cfg.sessionId, pausedRevision);
         };
         pauseHandler.postDelayed(resume, Math.max(0L, cfg.pauseDeadline - System.currentTimeMillis()));
         resumeAlarm = resume::run;
@@ -323,15 +350,15 @@ public class TimerForegroundService extends Service {
                         .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
 
-        NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_notification)
+        NotificationCompat.Builder b = StudyNotification.builder(this, timerChannel)
                 .setContentTitle(cfg.title)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(contentIntent)
                 .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setPriority(NotificationCompat.PRIORITY_LOW);
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setPriority(NotificationCompat.PRIORITY_MAX);
 
         if (cfg.isRunning && !cfg.isPaused) {
             String bodyText = (cfg.contentText != null && cfg.contentText.length() > 0)

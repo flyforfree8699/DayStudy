@@ -105,6 +105,7 @@ window.addEventListener('storage', (e) => {
 document.addEventListener('visibilitychange', () => {
   trackDeparture();
   if (!document.hidden) {
+    if (data.active) syncTimer();
     clockTick();
     lockTick();
   }
@@ -119,7 +120,10 @@ function tick() {
   lockTick();
 }
 render();
-if (data.active) showFocus();
+if (data.active) {
+  syncTimer();
+  showFocus();
+}
 guardState();
 tick();
 setInterval(tick, 300);

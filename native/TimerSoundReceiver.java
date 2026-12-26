@@ -74,12 +74,10 @@ public class TimerSoundReceiver extends BroadcastReceiver {
                             .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_IMMUTABLE);
 
-            NotificationCompat.Builder b = new NotificationCompat.Builder(context, channelId)
-                    .setSmallIcon(R.drawable.ic_notification)
+            NotificationCompat.Builder b = StudyNotification.builder(context, channelId)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setAutoCancel(true)
-                    .setOnlyAlertOnce(true)
                     .setContentIntent(contentIntent)
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .setPriority(NotificationCompat.PRIORITY_HIGH);
@@ -89,6 +87,7 @@ public class TimerSoundReceiver extends BroadcastReceiver {
                 else if ("ring".equals(soundMode)) b.setDefaults(NotificationCompat.DEFAULT_SOUND | NotificationCompat.DEFAULT_VIBRATE);
             }
             try {
+                nm.cancel(DONE_NOTIFICATION_ID);
                 NotificationManagerCompat.from(context).notify(DONE_NOTIFICATION_ID, b.build());
             } catch (SecurityException e) {
                 // 通知权限被关闭时静默

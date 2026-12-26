@@ -191,3 +191,22 @@ test('a midnight stamp is preserved through backup', () => {
   assert.equal(Planner.logStamp(db, 'sleep', new Date(2027, 0, 1, 0, 0)), true);
   assert.equal(Math.floor(Study.backup(db).checks.sleep['2026-12-31']), 0);
 });
+
+test('monthly check-in averages skip missing days and keep midnight', () => {
+  const missing = [null, null, null];
+  assert.equal(Planner.meanCheckTime(missing), null);
+  const wake = [...missing, Planner.checkMinutes(0.001, false), null, 420];
+  assert.equal(Planner.meanCheckTime(wake), '03:30');
+  assert.equal(Planner.plotStart(wake, false, true), 1);
+  assert.equal(Planner.plotScale([null, 0, 7], true).min, 0);
+  assert.equal(Planner.meanCheckTime([1430, null, Planner.checkMinutes(10, true)]), '00:00');
+  assert.equal(Planner.meanCheckTime([null, 1395, 1425, null, 1410, 1385]), '23:24');
+});
+
+test('hourly chart starts at the first hour with focus time', () => {
+  const evening = Planner.hourly([{ startTime: '19:50', duration: 1800 }]);
+  assert.equal(Planner.plotStart(evening, true, false), 19);
+  assert.equal(Planner.plotStart([0, 0, 0, 0, 5], false, false), 2);
+  assert.equal(Planner.plotStart([], true, false), 0);
+  assert.equal(Planner.plotStart([1, 0, 0, 0, 5], true, false), 0);
+});

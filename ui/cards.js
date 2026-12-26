@@ -348,7 +348,7 @@
       else text(Array.from(data.nickname || '我')[0], 134, 177, 75, true, '#294674', 'center');
       ctx.restore();
       text(stampTime(m), 270, 130, 78);
-      text(saved && s.kind === 'sleep' && m < 480 ? shift(day, 1) : day, 503, 145, 34);
+      text(day, 503, 145, 34);
       let chain = 0,
         cursor = saved ? day : shift(day, -1);
       while (data.checks[s.kind]?.[cursor]) {

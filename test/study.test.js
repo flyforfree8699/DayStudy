@@ -44,6 +44,20 @@ test('backup validates legacy records before merge and ignores live timer state'
   assert.throws(() => Study.backup({...saved,tasks:[{...task,settings:{focusDuration:-1}}]}));
 });
 
+test('backup validates clocks, stamp types and bounded session spans', () => {
+  const date = '2026-12-25', t = Date.parse(date);
+  const read = (row = {}, checks = {}) => Study.backup({tasks:[{...task, untimed:true}], checks,
+    sessions:{[date]:[{id:'record', taskId:'math', startTime:'9:07:59', duration:60, ...row}]}});
+  for (const startTime of ['24:00', '9:60', '23:59:60']) assert.throws(() => read({startTime}));
+  for (const value of [true, '60', 1440, -1]) assert.throws(() => read({}, {sleep:{[date]:value}}));
+  const valid = read({segments:[[t,t+60000]]}, {math:{[date]:true}, wake:{[date]:0.001}});
+  assert.equal(valid.sessions[date][0].startTime, '09:07');
+  assert.equal(valid.checks.math[date], true);
+  assert.throws(() => read({segments:[[8e15,8e15+60000]]}));
+  assert.throws(() => read({duration:604800, segments:[[t,t+604800000]]}));
+  assert.throws(() => read({duration:Number.MAX_SAFE_INTEGER}));
+});
+
 test('backup merge retains existing tasks, archived tasks and records without duplicates', () => {
   const date = '2026-02-28';
   const base = Study.backup({tasks:[task],sessions:{},deletedTasks:{physics:{name:'Archived',color:'#123456'}}});

@@ -39,8 +39,6 @@ npm run prepare:web
 npx cap init DayStudy com.study.pomodoro --web-dir=www
 npx cap add android
 cp native/*.java android/app/src/main/java/com/study/pomodoro/
-mkdir -p android/app/src/main/res/drawable
-cp native/ic_notification.xml android/app/src/main/res/drawable/
 cp -R native/android-res/. android/app/src/main/res/
 python3 native/patch_android.py android
 npx cap sync android
@@ -49,6 +47,12 @@ cd android
 ```
 
 APK 在 `android/app/build/outputs/apk/debug/`。GitHub Actions 在拉取请求、推送到主分支或手动触发时生成带提交编号的测试 APK，保存在 Actions 产物中。正式发布和覆盖升级需要独立验证签名与版本号。安装测试 APK 前先在旧版内验证 JSON 备份可用。
+
+### 通知与统计图表
+
+计时、完成和待办提醒使用 Android 系统通知布局。构建时从桌面图标 ic_launcher.png 原样复制通知小图标。支持彩色应用图标的系统可以显示黄底红苹果，部分系统会将状态栏图标渲染为单色。计时通知保留原有操作按钮。
+
+起床和睡眠曲线在缺少记录的日期贴着横轴，平均时间只统计当月的实际打卡。凌晨入睡归入前一晚。左右滑动图表或点击图下方的箭头可查看其他日期和时段。图表右上角的箭头切换统计周期。
 
 ### 离线实录素材
 

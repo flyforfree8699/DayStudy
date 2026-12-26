@@ -200,10 +200,11 @@ const Study = (() => {
       requireValue(validDate(date) && Array.isArray(rows));
       return [date, rows.map(row => {
         requireValue(isObject(row) && isId(row.id) && !sessionIds.has(row.id) && isId(row.taskId) &&
-          Number.isSafeInteger(row.duration) && row.duration >= 0 &&
-          typeof row.startTime === 'string' && /^\d{1,2}:\d{2}(?::\d{2})?$/.test(row.startTime));
+          Number.isSafeInteger(row.duration) && row.duration >= 0 && row.duration <= 48 * 3600 &&
+          typeof row.startTime === 'string' && /^([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(row.startTime));
         sessionIds.add(row.id);
-        const session = {id: row.id, taskId: row.taskId, duration: row.duration, startTime: row.startTime.padStart(5, '0')};
+        const startTime = row.startTime.split(':', 2).join(':').padStart(5, '0');
+        const session = {id: row.id, taskId: row.taskId, duration: row.duration, startTime};
         if (isName(row.name)) session.name = row.name;
         if (row.color !== undefined) session.color = color(row.color);
         if (['focus', 'countdown', 'countup'].includes(row.phase)) session.phase = row.phase;
@@ -216,9 +217,9 @@ const Study = (() => {
           let previous = -Infinity, ms = 0;
           session.segments = row.segments.map((pair) => {
             requireValue(Array.isArray(pair) && pair.length === 2 && pair.every((time) =>
-              Number.isSafeInteger(time) && Math.abs(time) <= 8.64e15));
+              Number.isSafeInteger(time) && time >= Date.UTC(1900, 0) && time < Date.UTC(2101, 0)));
             const [start, end] = pair;
-            requireValue(start >= previous && end > start);
+            requireValue(start >= previous && end > start && end - row.segments[0][0] <= 48 * 3600000);
             previous = end;
             ms += end - start;
             return [start, end];
@@ -272,8 +273,11 @@ const Study = (() => {
     for(const [id,entries] of Object.entries(value.checks||{})){
       requireValue(isId(id)&&isObject(entries));
       checks[id]={};
+      const taskCheck = id !== 'wake' && id !== 'sleep' &&
+        (tasks.some(task => task.id === id && task.untimed) || Object.hasOwn(deletedTasks, id));
       for(const [day,result] of Object.entries(entries)){
-        requireValue(validDate(day)&&(result===true||(typeof result==='number'&&result>0&&result<1440)));
+        requireValue(validDate(day) && ((taskCheck && result === true) ||
+          result === 0.001 || (Number.isInteger(result) && result > 0 && result < 1440)));
         checks[id][day]=result;
       }
     }

@@ -41,8 +41,6 @@ jobs:
       - name: 注入通知模块
         run: |
           cp native/*.java android/app/src/main/java/com/study/pomodoro/
-          mkdir -p android/app/src/main/res/drawable
-          cp native/ic_notification.xml android/app/src/main/res/drawable/
           cp -r native/android-res/. android/app/src/main/res/
           python3 native/patch_android.py android
       - name: 同步资源并构建

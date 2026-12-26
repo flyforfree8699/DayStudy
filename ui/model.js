@@ -70,9 +70,18 @@ const Planner = (() => {
     }
     return values;
   }
-  function plotScale(points, clock = false) {
+  function plotStart(points, bars, clock, annual) {
+    if (annual) return 5;
+    const first = points.findIndex(clock ? Number.isFinite : (n) => n > 0);
+    return Math.max(0, first - (bars ? 0 : 2));
+  }
+  function meanCheckTime(minutes) {
+    const real = minutes.filter(Number.isFinite);
+    return real.length ? clockLabel(real.reduce((sum, n) => sum + n, 0) / real.length) : null;
+  }
+  function plotScale(points, clock = false, sleep = false) {
     const valid = points.filter(Number.isFinite);
-    const min = clock && valid.length ? Math.max(0, Math.floor(Math.min(...valid)) - 2) : 0;
+    const min = clock && valid.length ? Math.max(0, Math.floor(Math.min(...valid)) - 2) : sleep ? 20 : 0;
     const peak = Math.max(min, ...valid);
     const roundTo = !clock && peak > 50 ? 10 : 1;
     // Keep six original tick positions, with a little room above the tallest value.
@@ -159,6 +168,8 @@ const Planner = (() => {
     collect,
     seconds,
     hourly,
+    plotStart,
+    meanCheckTime,
     plotScale,
     plotDuration,
     checkMinutes,

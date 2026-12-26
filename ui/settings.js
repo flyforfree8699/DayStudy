@@ -454,6 +454,14 @@ Object.assign(actions, {
 
 let focusPinned = false,
   departed = null;
+async function focusPinState(sessionId = data.active?.id) {
+  if (!NATIVE || !sessionId) return { pinned: false, owned: false };
+  try {
+    return await NATIVE.pinState({ sessionId });
+  } catch {
+    return { pinned: false, owned: false };
+  }
+}
 function guardState() {
   if (!NATIVE) return;
   const a = data.active,
@@ -472,17 +480,26 @@ async function startProtection() {
   guardState();
   const a = data.active;
   if (!NATIVE || !data.strict || !a || Study.isBreak(a.phase) || data.lock) return;
-  if ((await pinState()) || data.active?.id !== a.id) return;
+  const state = await focusPinState(a.id);
+  if (data.active?.id !== a.id) return;
+  if (state.owned) {
+    focusPinned = true;
+    return;
+  }
+  if (state.pinned) return;
   try {
-    await NATIVE.pin({ until: Date.now() + Math.min(43200000, a.durationMs || 43200000) });
+    await NATIVE.pin({ sessionId: a.id, until: Date.now() + Math.min(43200000, a.durationMs || 43200000) });
     focusPinned = true;
   } catch {
     toast('请在 Android 设置中启用屏幕固定');
   }
 }
-async function stopProtection() {
+async function stopProtection(sessionId = data.active?.id) {
   guardState();
-  if (focusPinned && NATIVE && !data.lock) await NATIVE.unpin().catch(() => toast('请按系统提示解除固定'));
+  if (NATIVE && !data.lock && sessionId) {
+    const state = await focusPinState(sessionId);
+    if (state.owned) await NATIVE.unpin({ sessionId }).catch(() => toast('请按系统提示解除固定'));
+  }
   focusPinned = false;
 }
 async function trackDeparture() {
