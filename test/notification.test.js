@@ -14,11 +14,9 @@ test('timer, completion and reminder share the system notification template', ()
   }
   const shared = source('StudyNotification.java');
   assert.doesNotMatch(shared, /setLargeIcon|setCustom[A-Za-z]*View|new RemoteViews/);
-  assert.ok(shared.includes('setSmallIcon(R.drawable.ic_daystudy_notification)'));
+  assert.ok(shared.includes('setSmallIcon(context.getApplicationInfo().icon)'));
   assert.doesNotMatch(shared, /setColor|setTint|Bitmap|Canvas|RemoteViews/);
-  const patch = source('patch_android.py');
-  assert.ok(patch.includes('"ic_daystudy_notification.png"'));
-  assert.ok(patch.includes('shutil.copyfile(res / "mipmap-xxxhdpi" / "ic_launcher.png", notification_icon)'));
+  assert.doesNotMatch(source('patch_android.py'), /shutil\.copyfile.*notification_icon/);
   const timer = source('TimerForegroundService.java');
   for (const flag of ['CATEGORY_STOPWATCH', 'FOREGROUND_SERVICE_IMMEDIATE', 'PRIORITY_MAX', 'setOnlyAlertOnce(true)', 'setOngoing(true)']) {
     assert.ok(timer.includes(flag), flag);
