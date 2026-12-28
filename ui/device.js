@@ -248,13 +248,19 @@ Object.assign(actions, {
     if ((await NATIVE.usageAccess()).granted) await loadUsage();
     else await NATIVE.openUsage();
   },
-  permission: () =>
+  permission: (parent) => {
     popup(
       '必开权限',
       '<p>通知权限用于在后台显示倒计时与暂停、继续、停止操作。</p>' +
         btn('notifications', '通知设置', 'primary') +
         btn('lockSettings', '屏幕固定设置', 'wide'),
-    ),
+      null,
+      'permissionPanel',
+    );
+    if (parent) modal.back = parent;
+    const back = modal.back;
+    if (back) modal.childBack = () => () => actions.permission(back);
+  },
   notifications: () =>
     NATIVE ? NATIVE.openNotificationSettings() : toast('请在 Android 应用中设置通知权限'),
 });

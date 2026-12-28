@@ -33,18 +33,9 @@
       custom: stats ? custom : null,
       list: false,
       light: false,
-      skin: kind === 'focus' ? 'dusk' : 'blue',
+      background: cardBackground(),
     };
     show();
-    const current = state;
-    photoStore('poster')
-      .then((photo) => {
-        if (photo && state === current && !current.changed && modal.open && modal.matches('.shareSheet')) {
-          current.skin = 'photo';
-          renderCard();
-        }
-      })
-      .catch(() => {});
     if (kind === 'sleep' && !validSleep(new Date())) tooEarly();
   }
   function tooEarly() {
@@ -81,7 +72,6 @@
       'beforebegin',
       (focus ? ib('tone', 'contrast', '切换明暗') : '') +
         ib('saveMenu', 'download', '保存打卡') +
-        ib('swapSkin', 'reset', '更换背景') +
         ib('shareCard', 'share', '分享图片'),
     );
     if (!focus) $('.stampNow').disabled = !!saved;
@@ -366,7 +356,7 @@
       badge('共专注' + streak.days + '天', badge('连续专注' + streak.count + '天', 270, 245), 245);
     }
     async function draw() {
-      const src = s.skin === 'photo' ? await photoStore('poster') : s.skin === 'dusk' ? 'ui/dusk.webp' : null;
+      const src = await s.background;
       const [bg, avatar, logo] = await Promise.all([
         load(src),
         focus
@@ -530,15 +520,6 @@
     },
     tone: () => {
       state.light = !state.light;
-      renderCard();
-    },
-    swapSkin: async () => {
-      const s = state;
-      s.changed = true;
-      const list = ['blue', 'dusk'];
-      if (await photoStore('poster').catch(() => null)) list.push('photo');
-      if (state !== s) return;
-      s.skin = list[(list.indexOf(s.skin) + 1) % list.length];
       renderCard();
     },
     saveMenu: () =>

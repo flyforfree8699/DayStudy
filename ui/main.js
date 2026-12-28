@@ -120,6 +120,7 @@ function tick() {
   lockTick();
 }
 render();
+migrateTaskSkins();
 if (data.active) {
   syncTimer();
   showFocus();

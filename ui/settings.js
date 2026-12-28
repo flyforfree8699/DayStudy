@@ -32,9 +32,9 @@ function bindPrefs() {
           if (key === 'remember') d.expanded = enabled ? [...expanded] : [];
           return true;
         })
-      )
-        render();
-      else el.checked = !enabled;
+      ) {
+        if (tab !== 'mine') render();
+      } else el.checked = !enabled;
     };
 }
 function page(title, html, cls = '') {
@@ -73,15 +73,13 @@ function whitelist(task) {
             .filter((v) => /^[a-zA-Z0-9_.]+$/.test(v)),
         ),
       ];
-      if (
-        await save((d) => {
-          (task ? d.tasks.find((t) => t.id === task.id) : d).allowedApps = allowed;
-        })
-      )
-        (task ? detail : strictPanel)();
+      await save((d) => {
+        (task ? d.tasks.find((t) => t.id === task.id) : d).allowedApps = allowed;
+      });
     },
   );
   modal.back = task ? () => detail() : strictPanel;
+  modal.afterSave = modal.back;
   const box = $('#appsList');
   if (NATIVE)
     NATIVE.usage({ start: Date.now() - 86400000, end: Date.now(), icons: false })
@@ -108,7 +106,6 @@ function whitelist(task) {
       })
       .catch(() => {});
 }
-let prefsScroll = 0;
 function settings(lock = false, scroll = 0) {
   const base =
     itemLine('ringPrefs', 'bell', '铃声震动设置', '开启或关闭铃声震动') +
@@ -169,13 +166,13 @@ function settings(lock = false, scroll = 0) {
   );
   modal.scrollTop = scroll;
   bindPrefs();
-  $('.core form').addEventListener('click', () => (prefsScroll = modal.scrollTop), true);
+  modal.childBack = () => {
+    const top = modal.scrollTop;
+    return () => settings(lock, top);
+  };
 }
 function subPref(title, html, update) {
-  popup(title, html, async () => {
-    if (await save(update)) settings(false, prefsScroll);
-  });
-  modal.back = () => settings(false, prefsScroll);
+  popup(title, html, () => save(update));
 }
 const prefLimits = {
   rest: ['默认休息时长', 5, 1, 60],
@@ -194,9 +191,12 @@ Object.assign(actions, {
         switchLine('noPause', 'blocked', '严格模式') +
         itemLine('numberPref:exitLimit', 'arrow', '每月主动退出上限', '', (data.exitLimit ?? 2) + '次') +
         '<p>系统退出方式始终可用。用完次数后仍可紧急结束，本次计时将放弃。</p>',
+      null,
+      'strongerPrefs',
     );
     bindPrefs();
     modal.back = strictPanel;
+    modal.childBack = () => actions.stronger;
   },
   strictHelp: () => {
     info(
@@ -206,7 +206,7 @@ Object.assign(actions, {
     modal.back = strictPanel;
   },
   settings: () => settings(),
-  settingTab: (k) => settings(k === 'lock', prefsScroll),
+  settingTab: (k) => settings(k === 'lock', modal.scrollTop),
   numberPref: (key) => {
     const [title, fallback, min, max] = prefLimits[key];
     subPref(
@@ -304,37 +304,7 @@ const palettes = [
   'a49ace ebc0e7 91cecd 7eafce e3f7a8',
 ].map((p) => p.split(' ').map((c) => '#' + c));
 function appearance(type = 'home') {
-  const tabs = [
-    ['focus', '专注计时背景图'],
-    ['home', '主界面背景图'],
-    ['card', '待办卡片背景'],
-    ['clock', '计时器外观'],
-  ];
-  let body =
-    '<div class="skinTabs">' +
-    tabs.map(([k, v]) => btn('appearance:' + k, v, k === type ? 'on' : '')).join('') +
-    '</div>';
-  if (type === 'clock') {
-    clockSettings();
-    modal.back = () => appearance('home');
-    return;
-  }
-  if (type === 'card')
-    body +=
-      data.tasks.map((t) => photoControls('card-' + t.id, esc(t.name))).join('') || '<p>请先创建待办</p>';
-  else {
-    body +=
-      '<h3>简约　<small>本地</small></h3><div class="gallery">' +
-      ['#d9c4d7', '#adc2d9', '#89b5a5'].map((c) => btn('solid:' + type + ':' + c, '', '', c)).join('') +
-      btn('photo:' + type, '自定义', 'customTile') +
-      btn('resetSkin:' + type, '恢复默认') +
-      '</div>' +
-      (type === 'home'
-        ? photoControls('profile', '我的页头') + photoControls('poster', '打卡海报')
-        : data.tasks.map((t) => photoControls('focus-' + t.id, esc(t.name))).join(''));
-  }
-  page('海报背景和外观', body, 'skinPage');
-  $$('.gallery button[aria-label]').forEach((el) => (el.style.backgroundColor = el.ariaLabel));
+  return skinPage(type);
 }
 function theme() {
   popup(
@@ -358,14 +328,6 @@ Object.assign(actions, {
       ['widgets', '桌面小组件'],
     ]),
   paint: (c) => save((d) => (d.theme = Study.color(c))),
-  solid: async (type, c) => {
-    await photoStore(type, null);
-    await save((d) => (d[type + 'Color'] = Study.color(c)));
-  },
-  resetSkin: async (type) => {
-    await photoStore(type, null);
-    await save((d) => delete d[type + 'Color']);
-  },
   customTheme: () =>
     layer('customTheme', [
       ['hex', '输入十六进制颜色'],
@@ -548,7 +510,7 @@ actions.exitStrict = async () => {
   });
   if (keep !== undefined) await timer(keep ? 'stop' : 'reset');
 };
-actions.otherPrefs = () => {
+actions.otherPrefs = (scroll = 0) => {
   const list = data.tasks.filter((t) => hiddenTask(data, t));
   popup(
     '其他设置',
@@ -556,15 +518,20 @@ actions.otherPrefs = () => {
       '<h3>已归档待办</h3>' +
       (list.map((t) => itemLine('restoreTask:' + t.id, 'check', esc(t.name), '点击恢复显示')).join('') ||
         '<p>暂无已归档待办</p>'),
+    null,
+    'otherPrefs',
   );
+  modal.childBack = () => {
+    const top = modal.scrollTop;
+    return () => actions.otherPrefs(top);
+  };
+  modal.afterSave = () => actions.otherPrefs(modal.scrollTop);
+  modal.scrollTop = scroll;
 };
-actions.restoreTask = async (id) => {
-  if (
-    await save((d) => {
-      d.tasks.find((t) => t.id === id).hideAfter = false;
-    })
-  )
-    actions.otherPrefs();
+actions.restoreTask = (id) => {
+  return save((d) => {
+    d.tasks.find((t) => t.id === id).hideAfter = false;
+  });
 };
 function updateWidget(pin = false) {
   if (!NATIVE) return;

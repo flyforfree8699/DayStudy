@@ -22,21 +22,23 @@ async function photoStore(key, value) {
   });
 }
 async function paintPhotos(root = document) {
-  for (const el of root.querySelectorAll('[data-photo]')) {
+  const nodes = [...root.querySelectorAll('[data-photo]')];
+  await Promise.all(nodes.map(async (el) => {
     try {
       const key = el.dataset.photo;
-      const image =
-        (await photoStore(key)) ||
-        (key === 'poster' && data.active ? await photoStore('focus-' + data.active.task.id) : null) ||
-        (key.startsWith('focus-') || key === 'poster' ? await photoStore('focus') : null);
+      const assigned = key.startsWith('card-') && taskSkinUrl(taskById(key.slice(5)));
+      const image = assigned || (await photoStore(key)) ||
+        (key.startsWith('focus-') ? await photoStore('focus') : null);
       if (el.isConnected && el.dataset.photo === key) {
+        // A pending photo read can finish after migration assigned a bundled image.
+        if (!assigned && key.startsWith('card-') && taskSkinUrl(taskById(key.slice(5)))) return;
         el.style.backgroundImage = image ? 'linear-gradient(#0001,#0003),url("' + image + '")' : '';
         if (el.classList.contains('avatar')) el.classList.toggle('hasPhoto', !!image);
       }
     } catch {
-      break;
+      // Each card keeps its fallback color when its own photo read fails.
     }
-  }
+  }));
 }
 function photoControls(id, title) {
   return (
@@ -58,6 +60,15 @@ function photo(key) {
     if (!file.type.startsWith('image/') || file.size > 20 * 1024 * 1024)
       return toast('请选择 20 MB 以内的图片');
     try {
+      if (/^(card-|focus-|home$|focus$|poster$|profile$)/.test(key)) {
+        return await skinEditFile(file, key, async (url) => {
+          if (key.startsWith('card-')) {
+            if (!(await saveCardSkin(key, url))) throw Error('Card save failed');
+          } else await photoStore(key, url);
+          paintPhotos();
+          toast('图片已保存在本机');
+        });
+      }
       const bitmap = await createImageBitmap(file);
       const scale = Math.min(1, (key === 'avatar' ? 360 : 1800) / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement('canvas');
@@ -160,7 +171,7 @@ async function poster() {
   canvas.width = 900;
   canvas.height = 1600;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = data.theme || '#055ea8';
+  ctx.fillStyle = data.focusColor || data.theme || '#055ea8';
   ctx.fillRect(0, 0, 900, 1600);
   const photo = (a && (await photoStore('focus-' + a.task.id))) || (await photoStore('focus'));
   if (photo) {
@@ -237,7 +248,10 @@ function importData() {
         )
       )
         return;
-      if (await save((d) => Study.merge(d, incoming))) toast('已合并备份');
+      if (await save((d) => Study.merge(d, incoming))) {
+        await migrateTaskSkins();
+        toast('已合并备份');
+      }
     } catch {
       toast('文件格式无效，未导入');
     }
@@ -254,7 +268,9 @@ Object.assign(actions, {
     return share(v.name + ' · ' + v.date + ' · ' + eventDays(v));
   },
   clearPhoto: async (key) => {
-    await photoStore(key, null);
+    if (key.startsWith('card-')) {
+      if (!(await saveCardSkin(key, null))) return toast('请检查待办和本机存储');
+    } else await photoStore(key, null);
     paintPhotos();
     toast('已恢复默认背景');
   },

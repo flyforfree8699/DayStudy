@@ -190,6 +190,7 @@ const Study = (() => {
         ...(task.hideAfter===true?{hideAfter:true}:{}),
         ...(typeof task.reminder==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(task.reminder)?{reminder:task.reminder}:{}),
         ...(task.cover ? {cover:color(task.cover)} : {}),
+        ...(Number.isInteger(task.skinId) && task.skinId >= 0 && task.skinId <= 9 ? {skinId:task.skinId} : {}),
         settings: taskSettings(task), createdAt: typeof task.createdAt === 'string' ? task.createdAt.slice(0, 32) : ''};
     });
     const deletedTasks = Object.fromEntries(Object.entries(value.deletedTasks || {}).map(([id, task]) => {

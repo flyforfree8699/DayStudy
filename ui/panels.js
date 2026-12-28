@@ -189,10 +189,8 @@ function detail(id = detailId, group = detailGroup) {
   popup(
     '',
     '<div class="detailWall" style="background-color:' +
-      Study.color(task.cover || task.groupCover || '#4389b8') +
-      '" ' +
-      (group ? '' : 'data-photo="card-' + esc(id) + '"') +
-      '></div><div class="detailHead"><b>' +
+      taskCover(task, data.groups.find((g) => g.id === group)) +
+      '" data-photo="card-' + esc(id) + '"></div><div class="detailHead"><b>' +
       esc(task.name) +
       '</b>' +
       tool('reminder', 'alarm', '定时功能') +
@@ -326,29 +324,7 @@ Object.assign(actions, {
       for (const g of d.groups) g.ids = g.ids.filter((k) => k !== detailId);
     });
   },
-  taskSkin: () => {
-    const t = taskById(detailId);
-    popup(
-      '更换背景',
-      (detailGroup ? '' : photoControls('card-' + t.id, '待办卡片')) +
-        photoControls('focus-' + t.id, '专注背景') +
-        row(
-          '卡片底色',
-          '<input type="color" id="tileColor" value="' +
-            Study.color((detailGroup ? t.groupCover : t.cover) || '#4389b8') +
-            '">',
-        ),
-      async () => {
-        if (
-          await save((d) => {
-            d.tasks.find((x) => x.id === t.id)[detailGroup ? 'groupCover' : 'cover'] = $('#tileColor').value;
-          })
-        )
-          detail();
-      },
-    );
-    modal.back = () => detail();
-  },
+  taskSkin: () => skinPage('card', detailId),
   reminder: () => {
     const t = taskById(detailId);
     popup(

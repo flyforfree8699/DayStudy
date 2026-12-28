@@ -1,9 +1,14 @@
-const CACHE = 'daystudy-shell-v10';
+const CACHE = 'daystudy-shell-v11';
 const SHELL = [
   './ui/mobile.css',
   './ui/panels.css',
   './ui/cards.css',
   './ui/cards.js',
+  './ui/skin-policy.js',
+  './ui/skins.js',
+  './ui/skins.css',
+  ...Array.from({ length: 9 }, (_, i) => `./ui/skins/${i + 1}.jpg`),
+  ...Array.from({ length: 10 }, (_, i) => `./ui/skins/r${i + 1}.jpg`),
   './ui/dusk.webp',
   './ui/panels.js',
   './ui/settings.js',

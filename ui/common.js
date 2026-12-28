@@ -104,7 +104,7 @@ function toast(message) {
   noticeTimer = setTimeout(() => (box.hidden = true), 2400);
   if (modal.open) modal.append(box);
 }
-function closeModal() {
+function resetModal() {
   if (modal.matches('.stampMenu')) {
     modal.style.removeProperty('left');
     modal.style.removeProperty('top');
@@ -112,20 +112,40 @@ function closeModal() {
   }
   modal.oninput = null;
   modal.back = null;
-  document.body.append($('#notice'));
+  modal.childBack = null;
+  modal.afterSave = null;
+  modal.onsubmit = null;
+  if (modal.contains($('#notice'))) document.body.append($('#notice'));
+}
+function closeModal() {
+  resetModal();
   modal.close();
   modal.innerHTML = '';
-  modal.onsubmit = null;
+  modal.style.removeProperty('animation');
+  modal.inPrefs = false;
 }
 function popup(title, html, submit, cls = '') {
-  closeModal();
+  // Keep the same top-layer dialog and backdrop throughout a settings visit.
+  const enteringPrefs = /\b(settingsPage|strictPanel|colorPage|otherPrefs)\b/.test(cls);
+  const reuse = modal.open && (enteringPrefs || modal.inPrefs);
+  const back = reuse && cls !== modal.className && modal.childBack?.();
+  if (reuse) {
+    resetModal();
+    modal.style.animation = 'none';
+    if (back) {
+      modal.back = back;
+      if (submit) modal.afterSave = back;
+    }
+  } else closeModal();
   modal.className = cls;
+  modal.inPrefs = enteringPrefs || (reuse && cls !== 'detailPanel');
   modal.innerHTML = `<form><div class="bar"><strong>${esc(title)}</strong>${submit ? '<button aria-label="保存" class="icon">' + icon('check') + '</button>' : ''}${ib('close', 'close', '关闭')}</div><div class="body">${html}</div></form>`;
   modal.onsubmit = (e) => {
     e.preventDefault();
     if (submit) submit();
   };
-  modal.showModal();
+  if (!reuse) modal.showModal();
+  else modal.focus({ preventScroll: true });
   modal.scrollTop = 0;
 }
 function info(title, html) {
@@ -178,11 +198,19 @@ async function change(fn) {
   }
 }
 async function save(fn) {
+  const form = modal.firstChild,
+    afterSave = modal.afterSave;
   const ok = await change((d) => {
+    if (afterSave && modal.firstChild !== form) return;
     fn(d);
     return true;
   });
   if (ok) {
+    if (afterSave) {
+      if (modal.firstChild === form) afterSave();
+      if (tab !== 'mine') render();
+      return ok;
+    }
     closeModal();
     render();
   }

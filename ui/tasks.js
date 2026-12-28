@@ -84,6 +84,13 @@ function cards(groups) {
   );
 }
 const childShade = (i) => ['#faa2bb', '#f8786b', '#72c6b8', '#868fde', '#ecae55'][i % 5];
+function taskCover(t, group) {
+  return Study.color(
+    group
+      ? t.groupCover || childShade(group.ids.indexOf(t.id))
+      : t.cover || ['#369fa9', '#aa5879', '#347cc0', '#60967d'][data.tasks.indexOf(t) % 4],
+  );
+}
 function taskCard(t, rows, g) {
   const i = data.tasks.indexOf(t),
     done = data.checks[t.id]?.[today()],
@@ -103,18 +110,13 @@ function taskCard(t, rows, g) {
             ? '今日已专注 ' + mine.length + ' 次'
             : '';
   const active = data.active?.task.id === t.id ? '返回' : t.untimed ? (done ? '撤销' : '打卡') : '开始';
-  const shade = Study.color(
-    g
-      ? t.groupCover || childShade(g.ids.indexOf(t.id))
-      : t.cover || ['#369fa9', '#aa5879', '#347cc0', '#60967d'][i % 4],
-  );
   const start = g ? 'groupStart:' + g.id + ':' + t.id : 'begin:' + t.id;
   return (
     '<article class="task' +
     (isDone(t) && !data.noStrike ? ' finished' : '') +
     '" style="background-color:' +
-    shade +
-    (g ? '">' : '" data-photo="card-' + esc(t.id) + '">') +
+    taskCover(t, g) +
+    '" data-photo="card-' + esc(t.id) + '">' +
     btn(
       'detail:' + t.id + (g ? ':' + g.id : ''),
       '<span>' + esc(t.name) + '</span><small>' + taskMinutes(t) + '</small>',
@@ -272,6 +274,7 @@ function taskForm(id, parent) {
         },
       };
       await save((d) => {
+        if (!id) item.skinId = nextTaskSkin(d.tasks);
         if (id) {
           if (d.active?.task.id === id) throw Error('Active');
           Object.assign(
