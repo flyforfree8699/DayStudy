@@ -220,11 +220,12 @@ async function timer(action, eventTime) {
       await begin(a.task.id, [], true);
       return;
     }
+    const celebrate = result.action === 'finish' && Study.isBreak(a.phase) && isFifthFocus(data.sessions, a);
     if (result.action === 'finish' && Study.isBreak(a.phase) && !focusView.hidden) {
       paintClock($('#clock'), '已完成');
       $('.progress').style.strokeDashoffset = 100;
-      focusView.classList.add('done');
-      await new Promise((resolve) => setTimeout(resolve, 1250));
+      focusView.classList.add(celebrate ? 'dsFinished' : 'done');
+      await new Promise((resolve) => setTimeout(resolve, celebrate ? 2167 : 1250));
     }
     if (landscape) rotateScreen(false);
     const wasVisible = !focusView.hidden;
@@ -232,6 +233,14 @@ async function timer(action, eventTime) {
     if (awake) keepAwake(false);
     focusView.dataset.session = '';
     render();
+    if (celebrate && !data.active && !data.lock && !modal.open) {
+      if (wasVisible) returnToTasks(app, focusView);
+      popup('加油', celebrationMarkup(), null, 'dsReward');
+      modal.setAttribute('aria-label', '加油');
+      modal.focus({ preventScroll: true });
+      drawRibbons(modal.querySelector('canvas'));
+      return;
+    }
     if (wasVisible && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       $('#app').animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], {
         duration: 220,

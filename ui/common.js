@@ -105,6 +105,7 @@ function toast(message) {
   if (modal.open) modal.append(box);
 }
 function resetModal() {
+  if (modal.matches('.dsReward')) modal.removeAttribute('aria-label');
   if (modal.matches('.stampMenu')) {
     modal.style.removeProperty('left');
     modal.style.removeProperty('top');

@@ -111,7 +111,8 @@ function settings(lock = false, scroll = 0) {
     itemLine('ringPrefs', 'bell', '铃声震动设置', '开启或关闭铃声震动') +
     itemLine('audioPrefs', 'music', '默认背景音乐 | 白噪音', '钟表滴答与雨声，离线播放') +
     itemLine('numberPref:rest', 'leaf', '默认休息时长', '', (data.rest || 5) + ' 分钟') +
-    itemLine('quotePrefs', 'book', '自定义番茄格言', '格言将会展示在计时或锁机页面上方');
+    itemLine('quotePrefs', 'book', '自定义番茄格言', '格言将会展示在计时或锁机页面上方') +
+    versionEntry();
   const focus =
     switchLine('showLocked', 'lock', '锁屏番茄钟', '番茄钟开始后在锁屏界面显示') +
     itemLine('numberPref:pauseMinutes', 'pause', '自定义暂停上限时间', '到达上限后自动继续计时', data.pauseMinutes + ' 分钟') +
@@ -515,6 +516,7 @@ actions.otherPrefs = (scroll = 0) => {
   popup(
     '其他设置',
     itemLine('backup', 'cloud', '备份 | 恢复') +
+      versionEntry() +
       '<h3>已归档待办</h3>' +
       (list.map((t) => itemLine('restoreTask:' + t.id, 'check', esc(t.name), '点击恢复显示')).join('') ||
         '<p>暂无已归档待办</p>'),

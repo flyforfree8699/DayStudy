@@ -48,6 +48,36 @@ import java.util.concurrent.Executors;
 })
 public class TimerNotifierPlugin extends Plugin {
     @PluginMethod
+    public void appVersion(PluginCall call) {
+        try {
+            String pkg = getContext().getPackageName();
+            String version = getContext().getPackageManager().getPackageInfo(pkg, 0).versionName;
+            call.resolve(new JSObject().put("version", version));
+        } catch (PackageManager.NameNotFoundException e) {
+            call.reject("读取版本号失败", e);
+        }
+    }
+
+    @PluginMethod
+    public void openRelease(PluginCall call) {
+        String tag = call.getString("tag", "");
+        if (!tag.matches("v?[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}")) {
+            call.reject("请重新检查版本号");
+            return;
+        }
+        String root = "https://github.com/flyforfree8699/DayStudy/releases/";
+        String version = tag.startsWith("v") ? tag.substring(1) : tag;
+        String path = call.getBoolean("apk", false)
+                ? "download/" + tag + "/DayStudy-" + version + ".apk" : "tag/" + tag;
+        try {
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(root + path)));
+            call.resolve();
+        } catch (android.content.ActivityNotFoundException e) {
+            call.reject("请先安装浏览器", e);
+        }
+    }
+
+    @PluginMethod
     public void widget(PluginCall call) {
         JSObject result = new JSObject();
         result.put("requested", StudyWidget.update(getContext(), call.getString("day", ""),

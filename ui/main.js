@@ -108,6 +108,7 @@ document.addEventListener('visibilitychange', () => {
     if (data.active) syncTimer();
     clockTick();
     lockTick();
+    checkDailyUpdate();
   }
 });
 function tick() {
@@ -118,8 +119,10 @@ function tick() {
   }
   clockTick();
   lockTick();
+  if (pendingRelease) showPendingRelease();
 }
 render();
+if (!data.active && !data.lock) launchDayStudy();
 migrateTaskSkins();
 if (data.active) {
   syncTimer();
@@ -127,6 +130,7 @@ if (data.active) {
 }
 guardState();
 tick();
+checkDailyUpdate();
 setInterval(tick, 300);
 if (!NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.warn);
 

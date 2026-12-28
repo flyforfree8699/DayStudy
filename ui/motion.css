@@ -1,0 +1,87 @@
+.dsLaunch {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-width: 580px;
+  background: #fafafa;
+  z-index: 30;
+  container-type: inline-size;
+  color: #050505;
+  text-align: left;
+  font-family: Roboto, Arial, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+}
+.dsLaunch > div { position: absolute; top: 41.95%; left: 10.69%; transform: translateY(-16.03cqw); }
+.dsLaunch img { display: block; width: 16.03cqw; height: 16.03cqw; animation: dsAppear 100ms 909ms linear both; }
+.dsLaunch strong, .dsLaunch span { display: block; white-space: nowrap; font-weight: 700; }
+.dsLaunch strong {
+  margin-top: 4.66cqw;
+  font-size: 5.35cqw;
+  line-height: 6.55cqw;
+  color: #055ea8;
+  animation: dsShift 292ms 925ms cubic-bezier(.35,0,.64,1) both;
+}
+.dsLaunch span { margin-top: 1.55cqw; font-size: 3.18cqw; line-height: 4cqw; animation: dsShift 292ms 945ms cubic-bezier(.35,0,.64,1) both; }
+@keyframes dsAppear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dsShift { from { opacity: 0; transform: translateX(6.4cqw); } to { opacity: 1; transform: none; } }
+.dsFinished { pointer-events: none; }
+.dsFinished #clock { animation: dsDisappear 2167ms linear both; }
+@keyframes dsDisappear { 0%, 91% { opacity: 1; } 93%, 100% { opacity: 0; } }
+.dsFinished .track, .dsFinished #insight { animation: dsPulse 2167ms linear both; }
+@keyframes dsPulse { 0% { opacity: .55; } 53%, 61% { opacity: .06; } 62% { opacity: .88; } 100% { opacity: .45; } }
+.dsFinished .progress { animation: dsDrain 350ms ease-out both; }
+@keyframes dsDrain { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
+
+.dsReward[open], .dsReward::backdrop { animation: dsVeil 134ms linear both; }
+@keyframes dsVeil { 0% {opacity: .12} 25% {opacity: .35} 50% {opacity: .85} 75% {opacity: .93} 100% {opacity: 1} }
+.dsReward::backdrop { background: rgba(0,0,0,.6); }
+.dsReward {
+  width: min(85%, 493px, 96dvh);
+  max-width: none;
+  border: none;
+  padding: 0;
+  color: #787878;
+  margin: auto;
+  border-radius: min(4.6vw,26px,5dvh);
+  overflow: hidden;
+  background: white;
+  box-shadow: 0 1.4rem 2.3rem #0003, 0 .25rem .8rem #0002;
+  container-type: inline-size;
+}
+.dsReward .bar { display: none; }
+.dsReward:focus { outline: none; }
+.dsReward .body { padding: 0; }
+.dsCard {
+  position: relative;
+  aspect-ratio: 515 / 478;
+  background: white;
+  text-align: center;
+  font-family: Roboto, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif;
+}
+.dsCard > * { position: absolute; }
+.dsCard img {
+  left: 38.45%; top: 13.6%; width: 23.3%;
+  transform-origin: 2% 3%;
+  animation: dsMedal 1267ms linear both;
+}
+@keyframes dsMedal {
+  0%, 5% { opacity: 0; transform: scale(.16); }
+  15% { opacity: .1; transform: scale(.34); }
+  25% { opacity: .36; transform: scale(.56); }
+  36% { opacity: .75; transform: scale(.87); }
+  45%, 48% { opacity: 1; transform: scale(1.065); }
+  58% { transform: scale(.98); }
+  68%, 72% { transform: scale(.92); }
+  90%, 100% { transform: scale(1); }
+}
+.dsCard strong { left: 0; top: 42%; width: 100%; font-size: 5.55cqw; line-height: 7.4cqw; color: #f06d83; }
+.dsCard > div { transform: scaleX(1.08); left: 0; top: 53.45%; width: 100%; font-size: 4.36cqw; line-height: 5.93cqw; }
+.dsCard button {
+  left: 25%; top: 82.22%; width: 50%; height: 14.44%; border: 0;
+  border-radius: 5.2cqw; background: linear-gradient(105deg,#f3918b,#e72650);
+  font: inherit; font-size: 4.36cqw; font-weight: 700; color: white; cursor: pointer;
+  box-shadow: 0 .4cqw .7cqw #0003;
+}
+.dsCard canvas { inset: 0; width: 100%; height: 100%; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .dsReward[open], .dsReward::backdrop, .dsCard img, .dsLaunch * { animation: none; }
+}

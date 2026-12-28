@@ -1,0 +1,8 @@
+<resources>
+    <style name="DayStudyLaunch" parent="Theme.SplashScreen">
+        <item name="android:windowBackground">#FAFAFA</item>
+        <item name="windowSplashScreenBackground">#FAFAFA</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>

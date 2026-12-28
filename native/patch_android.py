@@ -35,8 +35,8 @@ build_file = Path(root, "app", "build.gradle")
 build_text = build_file.read_text(encoding="utf-8")
 for key, value in {
     "applicationId": '"com.study.pomodoro.preview21"',
-    "versionCode": "6",
-    "versionName": '"2.2.3"',
+    "versionCode": "9",
+    "versionName": '"2.2.4"',
 }.items():
     build_text, count = re.subn(rf"(?m)^(\s*{key}\s+)[^\n]+", lambda m: m[1] + value, build_text)
     if count != 1:
@@ -56,6 +56,9 @@ if app is None:
     sys.exit("AndroidManifest.xml: application element missing")
 
 app.set(ANDROID + "allowBackup", "false")
+for activity in app.findall("activity"):
+    if activity.get(ANDROID + "name", "").endswith(".MainActivity"):
+        activity.set(ANDROID + "theme", "@style/DayStudyLaunch")
 for short_name in PERMISSIONS:
     name = "android.permission." + short_name
     if not any(node.get(ANDROID + "name") == name for node in root_element.findall("uses-permission")):
